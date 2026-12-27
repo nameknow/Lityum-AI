@@ -7,6 +7,7 @@ plugins {
 android {
     namespace = "com.lityum.ai"
     compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         applicationId = "com.lityum.ai"

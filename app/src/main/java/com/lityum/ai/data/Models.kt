@@ -19,6 +19,18 @@ enum class ProviderId(
 }
 
 @Serializable
+enum class WakeWordOption(val phrase: String) {
+    LITYUM("Lityum"),
+    AETHER("Aether")
+}
+
+@Serializable
+enum class WakeWordEngineMode(val label: String) {
+    SYSTEM_OFFLINE("Sistem Cevrimdisi"),
+    SHERPA_ONNX("Sherpa-ONNX KWS")
+}
+
+@Serializable
 data class ApiProfile(
     val id: String,
     val label: String,
@@ -32,6 +44,16 @@ data class ImageApiConfig(
     val provider: ProviderId = ProviderId.GEMINI,
     val modelId: String = "imagen-4.0-generate-001",
     val hasKey: Boolean = false
+)
+
+@Serializable
+data class AppSettings(
+    val wakeWord: WakeWordOption = WakeWordOption.LITYUM,
+    val wakeWordEnabled: Boolean = false,
+    val wakeWordEngineMode: WakeWordEngineMode = WakeWordEngineMode.SYSTEM_OFFLINE,
+    val customMemory: String = "",
+    val activeProfileId: String? = null,
+    val activeConversationId: String? = null
 )
 
 @Serializable
@@ -62,5 +84,14 @@ data class ChatMessage(
     val text: String,
     val thinkingText: String? = null,
     val attachments: List<ChatAttachment> = emptyList(),
-    val timestampMs: Long = System.currentTimeMillis()
+    val timestampMs: Long = System.currentTimeMillis(),
+    val isError: Boolean = false
+)
+
+@Serializable
+data class Conversation(
+    val id: String,
+    val title: String,
+    val messages: List<ChatMessage> = emptyList(),
+    val updatedAtMs: Long = System.currentTimeMillis()
 )

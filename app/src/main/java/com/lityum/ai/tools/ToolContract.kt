@@ -15,6 +15,7 @@ data class ToolExecutionResult(
     val toolName: String,
     val output: String,
     val generatedImagePath: String? = null,
+    val visionImagePath: String? = null,
     val isError: Boolean = false
 )
 

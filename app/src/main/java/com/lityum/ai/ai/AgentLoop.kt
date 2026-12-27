@@ -1,0 +1,267 @@
+package com.lityum.ai.ai
+
+import com.lityum.ai.data.ApiProfile
+import com.lityum.ai.data.AppStorage
+import com.lityum.ai.data.ChatAttachment
+import com.lityum.ai.data.ChatMessage
+import com.lityum.ai.data.MessageRole
+import com.lityum.ai.data.ProviderId
+import com.lityum.ai.tools.LityumTool
+import com.lityum.ai.tools.ToolInvocation
+import com.lityum.ai.tools.phone.LityumAccessibilityService
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+sealed interface AgentEvent {
+    data class ThinkingDelta(val text: String) : AgentEvent
+    data class TextDelta(val text: String) : AgentEvent
+    data class ToolProgress(val toolName: String, val status: String) : AgentEvent
+    data class ImageAttached(val attachment: ChatAttachment) : AgentEvent
+    data class Done(
+        val finalText: String,
+        val finalThinking: String?,
+        val attachments: List<ChatAttachment>
+    ) : AgentEvent
+    data class Error(val message: String) : AgentEvent
+}
+
+class AgentLoop(
+    private val storage: AppStorage,
+    private val geminiClient: GeminiClient,
+    private val anthropicClient: AnthropicClient,
+    private val openAiCompatClient: OpenAiCompatClient,
+    private val tools: Map<String, LityumTool>
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun runTurn(
+        profile: ApiProfile,
+        history: List<ChatMessage>
+    ): Flow<AgentEvent> = flow {
+        val apiKey = storage.readProfileKey(profile.id)
+        if (apiKey.isNullOrBlank()) {
+            emit(AgentEvent.Error("${profile.provider.displayName} (${profile.label}) icin API anahtari bulunamadi. API sekmesinden ekleyin."))
+            return@flow
+        }
+
+        val client = clientFor(profile.provider)
+        val staticPrefix = PromptCacheBuilder.buildStaticSystemPrefix()
+        val dynamicSuffix = PromptCacheBuilder.buildDynamicContextSuffix(
+            customMemory = storage.settings.value.customMemory,
+            activeAppPackage = LityumAccessibilityService.currentPackageName.value
+        )
+        val toolSpecs = PromptCacheBuilder.buildCompactToolSpecs()
+        val llmMessages = convertHistory(history).toMutableList()
+
+        val fullText = StringBuilder()
+        val fullThinking = StringBuilder()
+        val attachments = mutableListOf<ChatAttachment>()
+
+        for (step in 1..MAX_STEPS) {
+            val stepText = StringBuilder()
+            val stepThinking = StringBuilder()
+            val pendingCalls = mutableListOf<ToolInvocation>()
+            var streamError: String? = null
+
+            val request = LlmRequest(
+                provider = profile.provider,
+                apiKey = apiKey,
+                modelId = profile.modelId,
+                staticSystemPrefix = staticPrefix,
+                dynamicContextSuffix = dynamicSuffix,
+                messages = llmMessages.toList(),
+                tools = toolSpecs
+            )
+
+            try {
+                client.stream(request).collect { event ->
+                    when (event) {
+                        is LlmStreamEvent.ThinkingDelta -> {
+                            stepThinking.append(event.text)
+                            fullThinking.append(event.text)
+                            emit(AgentEvent.ThinkingDelta(event.text))
+                        }
+                        is LlmStreamEvent.TextDelta -> {
+                            stepText.append(event.text)
+                            fullText.append(event.text)
+                            emit(AgentEvent.TextDelta(event.text))
+                        }
+                        is LlmStreamEvent.ToolCallReady -> {
+                            pendingCalls.add(event.invocation)
+                        }
+                        is LlmStreamEvent.InlineImageReceived -> {
+                            val saved = storage.saveImageBytes(event.bytes, event.mimeType, prefix = "gem_inline")
+                            val attachment = ChatAttachment(saved.absolutePath, event.mimeType, isAiGenerated = true)
+                            attachments.add(attachment)
+                            emit(AgentEvent.ImageAttached(attachment))
+                        }
+                        is LlmStreamEvent.UsageInfo -> Unit
+                        is LlmStreamEvent.Completed -> Unit
+                        is LlmStreamEvent.Error -> {
+                            streamError = event.message
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                streamError = e.message ?: "Bilinmeyen akis hatasi."
+            }
+
+            if (streamError != null) {
+                emit(AgentEvent.Error(streamError!!))
+                return@flow
+            }
+
+            if (pendingCalls.isEmpty()) {
+                emit(AgentEvent.Done(fullText.toString(), fullThinking.toString().ifBlank { null }, attachments.toList()))
+                return@flow
+            }
+
+            llmMessages.add(
+                LlmMessage(
+                    role = LlmRole.ASSISTANT,
+                    text = stepText.toString(),
+                    thinkingText = stepThinking.toString().ifBlank { null },
+                    toolCalls = pendingCalls.toList()
+                )
+            )
+
+            val visionFallbacks = mutableListOf<LlmImage>()
+            for (call in pendingCalls) {
+                if (call.name == "load_tool_guide") {
+                    emit(AgentEvent.ToolProgress(call.name, "Arac kilavuzu yukleniyor..."))
+                    val guideText = resolveToolGuide(call.argumentsJson)
+                    llmMessages.add(
+                        LlmMessage(
+                            role = LlmRole.TOOL,
+                            text = guideText,
+                            toolCallId = call.id,
+                            toolName = call.name
+                        )
+                    )
+                    continue
+                }
+
+                val tool = tools[call.name]
+                if (tool == null) {
+                    llmMessages.add(
+                        LlmMessage(
+                            role = LlmRole.TOOL,
+                            text = "Hata: '${call.name}' adinda bir arac bulunamadi.",
+                            toolCallId = call.id,
+                            toolName = call.name
+                        )
+                    )
+                    continue
+                }
+
+                emit(AgentEvent.ToolProgress(call.name, toolLabel(call.name)))
+                val result = runCatching { tool.execute(call.argumentsJson) }
+                    .getOrElse { err ->
+                        emit(AgentEvent.ToolProgress(call.name, "Arac hatasi"))
+                        llmMessages.add(
+                            LlmMessage(
+                                role = LlmRole.TOOL,
+                                text = "Arac calistirma hatasi: ${err.message}",
+                                toolCallId = call.id,
+                                toolName = call.name
+                            )
+                        )
+                        continue
+                    }
+
+                result.generatedImagePath?.let { path ->
+                    val att = ChatAttachment(localPath = path, mimeType = mimeForPath(path), isAiGenerated = true)
+                    attachments.add(att)
+                    emit(AgentEvent.ImageAttached(att))
+                }
+                result.visionImagePath?.let { path ->
+                    PromptCacheBuilder.encodeImageForLlm(path, maxDim = 512)?.let { img ->
+                        visionFallbacks.add(img)
+                    }
+                }
+                llmMessages.add(
+                    LlmMessage(
+                        role = LlmRole.TOOL,
+                        text = result.output,
+                        toolCallId = call.id,
+                        toolName = call.name
+                    )
+                )
+            }
+
+            if (visionFallbacks.isNotEmpty()) {
+                llmMessages.add(
+                    LlmMessage(
+                        role = LlmRole.USER,
+                        text = "[Auto vision fallback screenshot attached because <3 interactive UI nodes were found. Inspect and choose the next phone_control action.]",
+                        images = visionFallbacks
+                    )
+                )
+            }
+            if (stepText.isNotEmpty()) {
+                fullText.append("\n\n")
+                emit(AgentEvent.TextDelta("\n\n"))
+            }
+        }
+
+        emit(AgentEvent.Done(fullText.toString().ifBlank { "Maksimum arac adimi sayisina ulasildi." }, fullThinking.toString().ifBlank { null }, attachments.toList()))
+    }
+
+    private fun resolveToolGuide(argsJson: String): String {
+        val toolName = runCatching {
+            json.parseToJsonElement(argsJson).jsonObject["tool_name"]?.jsonPrimitive?.contentOrNull
+        }.getOrNull()?.trim().orEmpty()
+        val tool = tools[toolName]
+            ?: return "Bilinmeyen arac: '$toolName'. Mevcut araclar: ${tools.keys.joinToString(", ")}"
+        return tool.detailedGuide
+    }
+
+    private fun clientFor(provider: ProviderId): LlmProviderClient = when (provider) {
+        ProviderId.GEMINI -> geminiClient
+        ProviderId.ANTHROPIC -> anthropicClient
+        ProviderId.OPENAI, ProviderId.DEEPSEEK, ProviderId.OPENROUTER, ProviderId.GROQ, ProviderId.HUGGINGFACE ->
+            openAiCompatClient
+    }
+
+    private fun convertHistory(history: List<ChatMessage>): List<LlmMessage> =
+        history.filterNot { it.isError }.mapNotNull { msg ->
+            when (msg.role) {
+                MessageRole.USER -> {
+                    val encodedImages = msg.attachments.mapNotNull { att ->
+                        PromptCacheBuilder.encodeImageForLlm(att.localPath, att.mimeType)
+                    }
+                    LlmMessage(role = LlmRole.USER, text = msg.text, images = encodedImages)
+                }
+                MessageRole.ASSISTANT -> {
+                    if (msg.text.isBlank() && msg.attachments.isEmpty()) null
+                    else LlmMessage(role = LlmRole.ASSISTANT, text = msg.text)
+                }
+                MessageRole.TOOL -> null
+            }
+        }
+
+    private fun toolLabel(name: String): String = when (name) {
+        "web_search" -> "Web'de araniyor..."
+        "generate_image" -> "Gorsel olusturuluyor..."
+        "phone_control" -> "Ekran kontrol ediliyor..."
+        "gemini_bridge" -> "Gemini uygulamasina aktariliyor..."
+        else -> "$name calistiriliyor..."
+    }
+
+    private fun mimeForPath(path: String): String = when {
+        path.endsWith(".jpg", true) || path.endsWith(".jpeg", true) -> "image/jpeg"
+        path.endsWith(".webp", true) -> "image/webp"
+        else -> "image/png"
+    }
+
+    private companion object {
+        const val MAX_STEPS = 8
+    }
+}
