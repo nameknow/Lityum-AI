@@ -29,7 +29,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -44,43 +43,43 @@ fun ThinkingCard(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF171A23),
-        border = BorderStroke(1.dp, Color(0xFF282E3F))
+        shape = RoundedCornerShape(14.dp),
+        color = ClaudeColors.Surface,
+        border = BorderStroke(1.dp, ClaudeColors.BorderSubtle)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { expanded = !expanded }
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .padding(horizontal = 13.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Psychology,
-                    contentDescription = "Dusunme sureci",
-                    tint = Color(0xFF8AB4F8),
+                    contentDescription = "Düşünme süreci",
+                    tint = ClaudeColors.Accent,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = if (isStreaming) "Dusunuyor..." else "Dusunme sureci",
+                    text = if (isStreaming) "Düşünüyor..." else "Düşünme süreci",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
-                    color = Color(0xFFD2E3FC),
+                    color = ClaudeColors.TextPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 if (isStreaming) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(14.dp),
                         strokeWidth = 2.dp,
-                        color = Color(0xFF8AB4F8)
+                        color = ClaudeColors.Accent
                     )
                 }
                 Icon(
                     imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = if (expanded) "Daralt" else "Genislet",
-                    tint = Color(0xFF9AA0A6),
+                    contentDescription = if (expanded) "Daralt" else "Genişlet",
+                    tint = ClaudeColors.TextSecondary,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -90,12 +89,12 @@ fun ThinkingCard(
                 exit = shrinkVertically()
             ) {
                 Column {
-                    HorizontalDivider(color = Color(0xFF282E3F))
+                    HorizontalDivider(color = ClaudeColors.BorderSubtle)
                     Text(
                         text = thinkingText.trim(),
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFB4BCCB),
-                        modifier = Modifier.padding(12.dp)
+                        color = ClaudeColors.TextSecondary,
+                        modifier = Modifier.padding(13.dp)
                     )
                 }
             }

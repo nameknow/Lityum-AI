@@ -29,11 +29,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.lityum.ai.components.ClaudeColors
 import com.lityum.ai.components.ThinkingCard
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.ChatMessage
@@ -55,9 +55,9 @@ fun ChatMessageBubble(
         contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart
     ) {
         Column(
-            modifier = Modifier.widthIn(max = 310.dp),
+            modifier = if (isUser) Modifier.widthIn(max = 310.dp) else Modifier.fillMaxWidth(),
             horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (!isUser && (!message.thinkingText.isNullOrBlank() || isStreaming)) {
                 ThinkingCard(
@@ -73,20 +73,20 @@ fun ChatMessageBubble(
                 ) {
                     message.attachments.forEach { attachment ->
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             border = BorderStroke(
                                 1.dp,
-                                if (attachment.isAiGenerated) Color(0xFF3A5284) else Color(0xFF2B3242)
+                                if (attachment.isAiGenerated) ClaudeColors.Accent.copy(alpha = 0.5f) else ClaudeColors.BorderSubtle
                             ),
-                            color = Color(0xFF141720),
+                            color = ClaudeColors.Surface,
                             modifier = Modifier
-                                .size(if (message.attachments.size == 1) 210.dp else 140.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .size(if (message.attachments.size == 1) 220.dp else 148.dp)
+                                .clip(RoundedCornerShape(16.dp))
                                 .clickable { onImageClick(attachment) }
                         ) {
                             AsyncImage(
                                 model = File(attachment.localPath),
-                                contentDescription = if (attachment.isAiGenerated) "Uretilen gorsel" else "Eklenen gorsel",
+                                contentDescription = if (attachment.isAiGenerated) "Üretilen görsel" else "Eklenen görsel",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -96,54 +96,55 @@ fun ChatMessageBubble(
             }
 
             if (message.text.isNotEmpty() || message.isError) {
-                val containerColor = when {
-                    message.isError -> Color(0xFF32181C)
-                    isUser -> Color(0xFF203457)
-                    else -> Color(0xFF161923)
-                }
-                val borderColor = when {
-                    message.isError -> Color(0xFF7D2E38)
-                    isUser -> Color(0xFF2F4B7E)
-                    else -> Color(0xFF252B3B)
-                }
-                Surface(
-                    shape = RoundedCornerShape(
-                        topStart = 16.dp,
-                        topEnd = 16.dp,
-                        bottomStart = if (isUser) 16.dp else 4.dp,
-                        bottomEnd = if (isUser) 4.dp else 16.dp
-                    ),
-                    color = containerColor,
-                    border = BorderStroke(1.dp, borderColor)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                if (isUser || message.isError) {
+                    val containerColor = if (message.isError) ClaudeColors.DangerBg else ClaudeColors.SurfaceElevated
+                    val borderColor = if (message.isError) ClaudeColors.Danger.copy(alpha = 0.5f) else ClaudeColors.BorderSubtle
+                    Surface(
+                        shape = RoundedCornerShape(
+                            topStart = 20.dp,
+                            topEnd = 20.dp,
+                            bottomStart = if (isUser) 20.dp else 6.dp,
+                            bottomEnd = if (isUser) 6.dp else 20.dp
+                        ),
+                        color = containerColor,
+                        border = BorderStroke(1.dp, borderColor)
                     ) {
-                        if (message.isError) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ErrorOutline,
-                                    contentDescription = "Hata",
-                                    tint = Color(0xFFFF8A95),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "Hata",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color(0xFFFF8A95)
-                                )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (message.isError) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ErrorOutline,
+                                        contentDescription = "Hata",
+                                        tint = ClaudeColors.Danger,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Hata",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = ClaudeColors.Danger
+                                    )
+                                }
                             }
+                            Text(
+                                text = message.text,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (message.isError) ClaudeColors.TextPrimary else ClaudeColors.TextPrimary
+                            )
                         }
-                        Text(
-                            text = message.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (message.isError) Color(0xFFFFD6DA) else Color(0xFFEAF0FB)
-                        )
                     }
+                } else {
+                    Text(
+                        text = message.text,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = ClaudeColors.TextPrimary,
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
+                    )
                 }
             }
 
@@ -152,15 +153,15 @@ fun ChatMessageBubble(
                     onClick = {
                         val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cb?.setPrimaryClip(ClipData.newPlainText("Lityum AI", message.text))
-                        Toast.makeText(context, "Mesaj kopyalandi", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Mesaj kopyalandı", Toast.LENGTH_SHORT).show()
                     },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.ContentCopy,
                         contentDescription = "Kopyala",
-                        tint = Color(0xFF7D879C),
-                        modifier = Modifier.size(15.dp)
+                        tint = ClaudeColors.TextMuted,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }

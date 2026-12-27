@@ -1,5 +1,6 @@
 package com.lityum.ai.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,24 +47,26 @@ fun ModelPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF14161D)
+        containerColor = ClaudeColors.Surface,
+        contentColor = ClaudeColors.TextPrimary
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Model Sec",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                text = "Model Seç",
+                style = MaterialTheme.typography.titleLarge,
+                color = ClaudeColors.TextPrimary
             )
             if (profiles.isEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF1D212C),
+                    shape = RoundedCornerShape(16.dp),
+                    color = ClaudeColors.SurfaceElevated,
+                    border = BorderStroke(1.dp, ClaudeColors.BorderSubtle),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -70,22 +74,29 @@ fun ModelPickerSheet(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Henuz API profili eklenmedi.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
+                            text = "Henüz API profili eklenmedi.",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = ClaudeColors.TextPrimary
                         )
                         Text(
-                            text = "Sohbete baslamak icin API sekmesinden en az bir saglayici ve anahtar ekleyin.",
+                            text = "Sohbete başlamak için API bölümünden en az bir sağlayıcı ve anahtar ekleyin.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFA0A8B8)
+                            color = ClaudeColors.TextSecondary
                         )
-                        Button(onClick = {
-                            onDismiss()
-                            onGoToApiSettings()
-                        }) {
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                onGoToApiSettings()
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ClaudeColors.Accent,
+                                contentColor = Color(0xFF1A110D)
+                            )
+                        ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.size(6.dp))
-                            Text("API Profili Ekle")
+                            Text("API Profili Ekle", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -97,8 +108,12 @@ fun ModelPickerSheet(
                     items(profiles, key = { it.id }) { profile ->
                         val isSelected = profile.id == activeProfileId
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) Color(0xFF1E2A44) else Color(0xFF1A1D26),
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) ClaudeColors.AccentSoft else ClaudeColors.SurfaceElevated,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSelected) ClaudeColors.Accent.copy(alpha = 0.55f) else ClaudeColors.BorderSubtle
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
@@ -109,23 +124,24 @@ fun ModelPickerSheet(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                BrandIcon(provider = profile.provider, size = 28.dp)
+                                BrandIcon(provider = profile.provider, size = 30.dp)
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = profile.label.ifBlank { profile.modelId },
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
+                                        color = ClaudeColors.TextPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "${profile.provider.displayName} • ${profile.modelId}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF9AA3B5),
+                                        color = ClaudeColors.TextSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -133,8 +149,8 @@ fun ModelPickerSheet(
                                 if (isSelected) {
                                     Icon(
                                         imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Secili",
-                                        tint = Color(0xFF6EA8FE),
+                                        contentDescription = "Seçili",
+                                        tint = ClaudeColors.Accent,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }

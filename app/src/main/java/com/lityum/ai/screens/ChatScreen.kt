@@ -6,24 +6,29 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,11 +42,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.lityum.ai.AppContainer
+import com.lityum.ai.R
 import com.lityum.ai.ai.AgentEvent
+import com.lityum.ai.components.ClaudeColors
 import com.lityum.ai.components.ImageViewerDialog
 import com.lityum.ai.components.ModelPickerSheet
 import com.lityum.ai.components.SpeechInputHelper
@@ -56,12 +64,12 @@ import java.util.UUID
 @Composable
 fun ChatScreen(
     container: AppContainer,
+    onOpenDrawer: () -> Unit,
     onGoToApiTab: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
     val listState = rememberLazyListState()
 
     val profiles by container.storage.profiles.collectAsState()
@@ -96,13 +104,13 @@ fun ChatScreen(
 
     val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) speechHelper.startListening()
-        else Toast.makeText(context, "Sesli giris icin mikrofon izni gerekli.", Toast.LENGTH_SHORT).show()
+        else Toast.makeText(context, "Sesli giriş için mikrofon izni gerekli.", Toast.LENGTH_SHORT).show()
     }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             val saved = container.storage.copyUriToInternalImage(uri)
             if (saved != null) pendingAttachments = pendingAttachments + saved
-            else Toast.makeText(context, "Gorsel eklenemedi.", Toast.LENGTH_SHORT).show()
+            else Toast.makeText(context, "Görsel eklenemedi.", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -179,111 +187,124 @@ fun ChatScreen(
         }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        modifier = modifier,
-        drawerContent = {
-            ChatDrawerContent(
-                conversations = conversations,
-                activeConvoId = activeConvoId,
-                onNewChat = {
-                    container.chatRepository.createConversation()
-                    scope.launch { drawerState.close() }
-                },
-                onSelect = { id ->
-                    container.chatRepository.selectConversation(id)
-                    scope.launch { drawerState.close() }
-                },
-                onDelete = { id -> container.chatRepository.deleteConversation(id) }
-            )
-        }
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding()
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            ChatTopBar(
-                activeProfile = activeProfile,
-                onOpenDrawer = { scope.launch { drawerState.open() } },
-                onOpenModelPicker = { showModelSheet = true },
-                onNewChat = { container.chatRepository.createConversation() }
-            )
-            HorizontalDivider(color = Color(0xFF1E2331))
+        ChatTopBar(
+            activeProfile = activeProfile,
+            onOpenDrawer = onOpenDrawer,
+            onOpenModelPicker = { showModelSheet = true },
+            onNewChat = { container.chatRepository.createConversation() }
+        )
+        HorizontalDivider(color = ClaudeColors.BorderSubtle)
 
-            if (activeMessages.isEmpty()) {
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
-                    contentAlignment = Alignment.Center
+        if (activeMessages.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text("Lityum AI", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text(
-                            text = if (activeProfile == null) {
-                                "Baslamak icin API sekmesinden bir saglayici anahtari ekleyin."
-                            } else {
-                                "Mesaj yazin, gorsel ekleyin veya sesli konusun."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF98A2B8)
-                        )
-                    }
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(activeMessages, key = { it.id }) { msg ->
-                        ChatMessageBubble(
-                            message = msg,
-                            isStreaming = msg.id == streamingMessageId,
-                            onImageClick = { viewerAttachment = it }
-                        )
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_brand_anthropic),
+                        contentDescription = null,
+                        modifier = Modifier.size(38.dp)
+                    )
+                    Text(
+                        text = "Lityum AI",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = ClaudeColors.TextPrimary
+                    )
+                    Text(
+                        text = if (activeProfile == null) {
+                            "Başlamak için sol menüdeki API bölümünden bir sağlayıcı anahtarı ekleyin."
+                        } else {
+                            "Bugün nasıl yardımcı olabilirim?"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ClaudeColors.TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                    if (activeProfile == null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Button(
+                            onClick = onGoToApiTab,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ClaudeColors.Accent,
+                                contentColor = Color(0xFF1A110D)
+                            )
+                        ) {
+                            Text("API Anahtarı Ekle", style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
             }
-
-            toolStatus?.let { status ->
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF1B2438),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = status,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF9BC2FF),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                items(activeMessages, key = { it.id }) { msg ->
+                    ChatMessageBubble(
+                        message = msg,
+                        isStreaming = msg.id == streamingMessageId,
+                        onImageClick = { viewerAttachment = it }
                     )
                 }
             }
-
-            ChatComposer(
-                inputText = inputText,
-                pendingAttachments = pendingAttachments,
-                isListening = isListening,
-                isStreaming = streamingMessageId != null,
-                onInputChange = { inputText = it },
-                onPickImage = {
-                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                },
-                onRemoveAttachment = { att -> pendingAttachments = pendingAttachments.filterNot { it == att } },
-                onMicClick = {
-                    if (isListening) {
-                        speechHelper.stopListening()
-                    } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        speechHelper.startListening()
-                    } else {
-                        micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                },
-                onPrimaryAction = {
-                    if (streamingMessageId != null) activeJob?.cancel() else sendCurrentMessage()
-                }
-            )
         }
+
+        toolStatus?.let { status ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = ClaudeColors.AccentSoft,
+                border = BorderStroke(1.dp, ClaudeColors.Accent.copy(alpha = 0.35f)),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ClaudeColors.AccentText,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+
+        ChatComposer(
+            inputText = inputText,
+            pendingAttachments = pendingAttachments,
+            isListening = isListening,
+            isStreaming = streamingMessageId != null,
+            onInputChange = { inputText = it },
+            onPickImage = {
+                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onRemoveAttachment = { att -> pendingAttachments = pendingAttachments.filterNot { it == att } },
+            onMicClick = {
+                if (isListening) {
+                    speechHelper.stopListening()
+                } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    speechHelper.startListening()
+                } else {
+                    micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
+            onPrimaryAction = {
+                if (streamingMessageId != null) activeJob?.cancel() else sendCurrentMessage()
+            }
+        )
     }
 
     if (showModelSheet) {
