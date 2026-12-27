@@ -21,7 +21,6 @@ class AppStorage(
     private val lock = Any()
     private val filesDir: File = context.filesDir
     private val imagesDir: File = File(filesDir, "images").apply { mkdirs() }
-    val kwsModelDir: File = File(filesDir, "kws_model").apply { mkdirs() }
 
     private val profilesFile = File(filesDir, "profiles.json")
     private val imageConfigFile = File(filesDir, "image_config.json")

@@ -1,17 +1,21 @@
 package com.lityum.ai.overlay
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,14 +24,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Minimize
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,11 +41,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.lityum.ai.R
 import com.lityum.ai.components.BrandIcon
 import com.lityum.ai.components.ClaudeColors
 import com.lityum.ai.components.ThinkingCard
@@ -52,6 +57,7 @@ import java.io.File
 @Composable
 fun OverlayUi(
     controller: OverlayController,
+    onDragDelta: (Float, Float) -> Unit,
     onContinueInApp: (String?) -> Unit,
     onClose: () -> Unit
 ) {
@@ -60,28 +66,38 @@ fun OverlayUi(
     val activeProfile = controller.activeProfile() ?: profiles.firstOrNull()
 
     if (state.isMinimized) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = ClaudeColors.Surface.copy(alpha = 0.96f),
-            border = BorderStroke(1.dp, ClaudeColors.Accent.copy(alpha = 0.55f)),
-            shadowElevation = 10.dp,
+        Box(
             modifier = Modifier
-                .padding(12.dp)
-                .clickable { controller.setMinimized(false) }
+                .padding(6.dp)
+                .pointerInput(Unit) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        onDragDelta(dragAmount.x, dragAmount.y)
+                    }
+                },
+            contentAlignment = Alignment.Center
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Surface(
+                shape = CircleShape,
+                color = ClaudeColors.Background.copy(alpha = 0.96f),
+                border = BorderStroke(1.5.dp, ClaudeColors.Accent.copy(alpha = 0.75f)),
+                shadowElevation = 10.dp,
+                onClick = { controller.setMinimized(false) },
+                modifier = Modifier.size(52.dp)
             ) {
-                if (activeProfile != null) {
-                    BrandIcon(provider = activeProfile.provider, size = 20.dp)
-                } else {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = ClaudeColors.Accent, modifier = Modifier.size(18.dp))
-                }
-                Text("Lityum AI", color = ClaudeColors.TextPrimary, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
-                if (state.isStreaming) {
-                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = ClaudeColors.Accent)
+                Box(contentAlignment = Alignment.Center) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_lityum_logo),
+                        contentDescription = "Lityum AI'yi aç",
+                        modifier = Modifier.size(28.dp)
+                    )
+                    if (state.isStreaming) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(48.dp),
+                            strokeWidth = 2.dp,
+                            color = ClaudeColors.Accent
+                        )
+                    }
                 }
             }
         }
@@ -91,11 +107,11 @@ fun OverlayUi(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(4.dp)
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = ClaudeColors.Background.copy(alpha = 0.97f),
+            shape = RoundedCornerShape(22.dp),
+            color = ClaudeColors.Background.copy(alpha = 0.96f),
             border = BorderStroke(1.dp, ClaudeColors.BorderSubtle),
             shadowElevation = 14.dp,
             modifier = Modifier.fillMaxWidth()
@@ -103,62 +119,99 @@ fun OverlayUi(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                // Draggable handle + compact header row
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                onDragDelta(dragAmount.x, dragAmount.y)
+                            }
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = ClaudeColors.SurfaceElevated,
-                        border = BorderStroke(1.dp, ClaudeColors.BorderSubtle),
+                    Box(
                         modifier = Modifier
-                            .widthIn(max = 155.dp)
-                            .clickable { controller.cycleProfile() }
+                            .width(34.dp)
+                            .height(3.5.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(ClaudeColors.BorderSubtle)
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = ClaudeColors.SurfaceElevated,
+                            border = BorderStroke(1.dp, ClaudeColors.BorderSubtle),
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clickable { controller.cycleProfile() }
                         ) {
-                            if (activeProfile != null) {
-                                BrandIcon(provider = activeProfile.provider, size = 18.dp)
-                                Text(
-                                    text = activeProfile.label.ifBlank { activeProfile.modelId },
-                                    color = ClaudeColors.TextPrimary,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            } else {
-                                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = ClaudeColors.Accent, modifier = Modifier.size(16.dp))
-                                Text("Lityum AI", color = ClaudeColors.TextPrimary, style = MaterialTheme.typography.labelMedium)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (activeProfile != null) {
+                                    BrandIcon(provider = activeProfile.provider, size = 16.dp)
+                                    Text(
+                                        text = activeProfile.label.ifBlank { activeProfile.modelId },
+                                        color = ClaudeColors.TextPrimary,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                } else {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_lityum_logo),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Lityum AI",
+                                        color = ClaudeColors.TextPrimary,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    Spacer(modifier = Modifier.weight(1f))
+                        Spacer(modifier = Modifier.weight(1f))
 
-                    OverlayPill(
-                        label = "Küçült",
-                        icon = Icons.Default.Minimize,
-                        onClick = { controller.setMinimized(true) }
-                    )
-                    OverlayPill(
-                        label = "Uygulamada devam et",
-                        icon = Icons.AutoMirrored.Filled.OpenInNew,
-                        onClick = { onContinueInApp(state.conversationId) }
-                    )
-                    IconButton(onClick = onClose, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Kapat", tint = ClaudeColors.TextSecondary, modifier = Modifier.size(18.dp))
+                        OverlayIconBtn(
+                            icon = Icons.Default.Remove,
+                            contentDescription = "Küçült",
+                            tint = ClaudeColors.TextSecondary,
+                            onClick = { controller.setMinimized(true) }
+                        )
+                        OverlayIconBtn(
+                            icon = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = "Uygulamada aç",
+                            tint = ClaudeColors.AccentText,
+                            onClick = { onContinueInApp(state.conversationId) }
+                        )
+                        OverlayIconBtn(
+                            icon = Icons.Default.Close,
+                            contentDescription = "Kapat",
+                            tint = ClaudeColors.Danger,
+                            onClick = onClose
+                        )
                     }
                 }
 
                 val hasBody = state.streamingText.isNotBlank() ||
                     state.streamingThinking.isNotBlank() ||
+                    state.isStreaming ||
                     state.toolStatus != null ||
                     state.errorText != null ||
                     state.generatedImagePath != null
@@ -167,15 +220,31 @@ fun OverlayUi(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 260.dp)
+                            .heightIn(max = 190.dp)
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (state.streamingThinking.isNotBlank() || (state.isStreaming && state.streamingText.isBlank())) {
+                        if (state.streamingThinking.isNotBlank() || (state.isStreaming && state.thinkingEnabled && state.streamingText.isBlank())) {
                             ThinkingCard(
                                 thinkingText = state.streamingThinking,
                                 isStreaming = state.isStreaming && state.streamingText.isBlank()
                             )
+                        } else if (state.isStreaming && !state.thinkingEnabled && state.streamingText.isBlank() && state.errorText == null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(13.dp),
+                                    strokeWidth = 2.dp,
+                                    color = ClaudeColors.Accent
+                                )
+                                Text(
+                                    text = "Yanıtlanıyor...",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ClaudeColors.TextSecondary
+                                )
+                            }
                         }
                         state.toolStatus?.let { status ->
                             Text(status, style = MaterialTheme.typography.labelSmall, color = ClaudeColors.AccentText)
@@ -187,8 +256,8 @@ fun OverlayUi(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(max = 180.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .heightIn(max = 150.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                             )
                         }
                         if (state.streamingText.isNotBlank()) {
@@ -197,6 +266,25 @@ fun OverlayUi(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = ClaudeColors.TextPrimary
                             )
+                        }
+                        if (!state.isStreaming && state.streamingText.isNotBlank()) {
+                            val totalTok = state.lastInputTokens + state.lastOutputTokens
+                            val metaText = buildString {
+                                state.lastModelLabel?.let { append(it) }
+                                if (totalTok > 0) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append("$totalTok token")
+                                }
+                            }
+                            if (metaText.isNotEmpty()) {
+                                Text(
+                                    text = metaText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ClaudeColors.TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         state.errorText?.let { err ->
                             Text(
@@ -208,8 +296,10 @@ fun OverlayUi(
                     }
                 }
 
+                // Compact input row
+                val canSend = state.inputText.isNotBlank()
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = ClaudeColors.SurfaceElevated,
                     border = BorderStroke(1.dp, if (state.isListening) ClaudeColors.Accent else ClaudeColors.BorderSubtle),
                     modifier = Modifier.fillMaxWidth()
@@ -217,9 +307,9 @@ fun OverlayUi(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Box(modifier = Modifier.weight(1f)) {
                             if (state.inputText.isEmpty()) {
@@ -242,29 +332,37 @@ fun OverlayUi(
                             shape = CircleShape,
                             color = if (state.isListening) ClaudeColors.DangerBg else ClaudeColors.SurfaceActive,
                             onClick = controller::toggleVoiceInput,
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(32.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Mic,
                                     contentDescription = "Sesli giriş",
                                     tint = if (state.isListening) ClaudeColors.Danger else ClaudeColors.TextSecondary,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
                         Surface(
                             shape = CircleShape,
-                            color = if (state.isStreaming) ClaudeColors.DangerBg else ClaudeColors.Accent,
+                            color = when {
+                                state.isStreaming -> ClaudeColors.DangerBg
+                                canSend -> ClaudeColors.Accent
+                                else -> ClaudeColors.SurfaceActive
+                            },
                             onClick = { if (state.isStreaming) controller.stopStreaming() else controller.sendPrompt() },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(32.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = if (state.isStreaming) Icons.Default.Stop else Icons.Default.ArrowUpward,
                                     contentDescription = if (state.isStreaming) "Durdur" else "Gönder",
-                                    tint = if (state.isStreaming) ClaudeColors.Danger else Color(0xFF1A110D),
-                                    modifier = Modifier.size(18.dp)
+                                    tint = when {
+                                        state.isStreaming -> ClaudeColors.Danger
+                                        canSend -> Color(0xFF1A110D)
+                                        else -> ClaudeColors.TextMuted
+                                    },
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
@@ -276,28 +374,25 @@ fun OverlayUi(
 }
 
 @Composable
-private fun OverlayPill(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun OverlayIconBtn(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
     onClick: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = CircleShape,
         color = ClaudeColors.SurfaceElevated,
         border = BorderStroke(1.dp, ClaudeColors.BorderSubtle),
-        onClick = onClick
+        onClick = onClick,
+        modifier = Modifier.size(30.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(icon, contentDescription = null, tint = ClaudeColors.AccentText, modifier = Modifier.size(13.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = ClaudeColors.TextPrimary,
-                maxLines = 1
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(16.dp)
             )
         }
     }

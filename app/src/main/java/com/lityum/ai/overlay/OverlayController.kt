@@ -11,6 +11,8 @@ import com.lityum.ai.data.ApiProfile
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.ChatMessage
 import com.lityum.ai.data.MessageRole
+import com.lityum.ai.data.ProviderId
+import com.lityum.ai.data.ThinkingEffort
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,12 +31,17 @@ data class OverlayUiState(
     val inputText: String = "",
     val isListening: Boolean = false,
     val isStreaming: Boolean = false,
+    val thinkingEnabled: Boolean = false,
     val streamingText: String = "",
     val streamingThinking: String = "",
     val toolStatus: String? = null,
     val errorText: String? = null,
     val generatedImagePath: String? = null,
-    val conversationId: String? = null
+    val conversationId: String? = null,
+    val lastModelLabel: String? = null,
+    val lastProvider: ProviderId? = null,
+    val lastInputTokens: Int = 0,
+    val lastOutputTokens: Int = 0
 )
 
 class OverlayController(
@@ -90,7 +97,7 @@ class OverlayController(
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (!granted) {
-            _state.update { it.copy(errorText = "Sesli giris icin mikrofon iznini uygulamadan verin.") }
+            _state.update { it.copy(errorText = "Sesli giriş için mikrofon iznini uygulamadan verin.") }
             return
         }
         _state.update { it.copy(errorText = null, isMinimized = false) }
@@ -108,11 +115,14 @@ class OverlayController(
         val prompt = _state.value.inputText.trim()
         if (prompt.isEmpty()) return
         val profile = activeProfile() ?: run {
-            _state.update { it.copy(errorText = "Lutfen once uygulamadan bir API profili ekleyin.") }
+            _state.update { it.copy(errorText = "Lütfen önce uygulamadan bir API profili ekleyin.") }
             return
         }
 
         val convoId = _state.value.conversationId ?: container.chatRepository.createConversation().id
+        val modelDisplayName = profile.label.ifBlank { profile.modelId }
+        val isThinkingOn = container.storage.settings.value.thinkingEffort != ThinkingEffort.OFF
+
         val userMsg = ChatMessage(
             id = UUID.randomUUID().toString(),
             role = MessageRole.USER,
@@ -123,7 +133,13 @@ class OverlayController(
         val assistantId = UUID.randomUUID().toString()
         container.chatRepository.appendMessage(
             convoId,
-            ChatMessage(id = assistantId, role = MessageRole.ASSISTANT, text = "")
+            ChatMessage(
+                id = assistantId,
+                role = MessageRole.ASSISTANT,
+                text = "",
+                modelLabel = modelDisplayName,
+                provider = profile.provider
+            )
         )
 
         _state.update {
@@ -131,11 +147,16 @@ class OverlayController(
                 conversationId = convoId,
                 inputText = "",
                 isStreaming = true,
+                thinkingEnabled = isThinkingOn,
                 streamingText = "",
                 streamingThinking = "",
                 toolStatus = null,
                 errorText = null,
-                generatedImagePath = null
+                generatedImagePath = null,
+                lastModelLabel = modelDisplayName,
+                lastProvider = profile.provider,
+                lastInputTokens = 0,
+                lastOutputTokens = 0
             )
         }
 
@@ -176,7 +197,12 @@ class OverlayController(
                                 it.copy(
                                     text = event.finalText,
                                     thinkingText = event.finalThinking,
-                                    attachments = event.attachments
+                                    attachments = event.attachments,
+                                    modelLabel = modelDisplayName,
+                                    provider = profile.provider,
+                                    inputTokens = event.inputTokens.takeIf { n -> n > 0 },
+                                    outputTokens = event.outputTokens.takeIf { n -> n > 0 },
+                                    cachedTokens = event.cachedTokens.takeIf { n -> n > 0 }
                                 )
                             }
                             _state.update {
@@ -184,7 +210,9 @@ class OverlayController(
                                     streamingText = event.finalText,
                                     streamingThinking = event.finalThinking.orEmpty(),
                                     isStreaming = false,
-                                    toolStatus = null
+                                    toolStatus = null,
+                                    lastInputTokens = event.inputTokens,
+                                    lastOutputTokens = event.outputTokens
                                 )
                             }
                         }

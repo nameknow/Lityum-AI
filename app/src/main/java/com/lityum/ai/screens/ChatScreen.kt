@@ -130,6 +130,7 @@ fun ChatScreen(
             return
         }
         val convoId = activeConvoId
+        val modelDisplayName = profile.label.ifBlank { profile.modelId }
         inputText = ""
         pendingAttachments = emptyList()
         container.chatRepository.appendMessage(
@@ -140,7 +141,13 @@ fun ChatScreen(
         val assistantId = UUID.randomUUID().toString()
         container.chatRepository.appendMessage(
             convoId,
-            ChatMessage(assistantId, MessageRole.ASSISTANT, "")
+            ChatMessage(
+                id = assistantId,
+                role = MessageRole.ASSISTANT,
+                text = "",
+                modelLabel = modelDisplayName,
+                provider = profile.provider
+            )
         )
         streamingMessageId = assistantId
         toolStatus = null
@@ -173,7 +180,16 @@ fun ChatScreen(
                             }
                         }
                         is AgentEvent.Done -> container.chatRepository.updateMessage(convoId, assistantId, persistToDisk = true) {
-                            it.copy(text = ev.finalText, thinkingText = ev.finalThinking, attachments = ev.attachments)
+                            it.copy(
+                                text = ev.finalText,
+                                thinkingText = ev.finalThinking,
+                                attachments = ev.attachments,
+                                modelLabel = modelDisplayName,
+                                provider = profile.provider,
+                                inputTokens = ev.inputTokens.takeIf { n -> n > 0 },
+                                outputTokens = ev.outputTokens.takeIf { n -> n > 0 },
+                                cachedTokens = ev.cachedTokens.takeIf { n -> n > 0 }
+                            )
                         }
                         is AgentEvent.Error -> container.chatRepository.updateMessage(convoId, assistantId, persistToDisk = true) {
                             it.copy(text = ev.message, isError = true)

@@ -54,7 +54,7 @@ object PromptCacheBuilder {
                 add(
                     LlmToolSpec(
                         name = "web_search",
-                        description = "Search the web using 1-3 focused queries you write yourself (never copy-paste raw user prompts).",
+                        description = "Search the web ONLY when needed for current/live facts or unknown info using 1-3 focused queries you write yourself.",
                         parametersSchemaJson = """{"type":"object","properties":{"queries":{"type":"array","items":{"type":"string"}},"fetch_urls":{"type":"array","items":{"type":"string"}}},"required":["queries"]}"""
                     )
                 )

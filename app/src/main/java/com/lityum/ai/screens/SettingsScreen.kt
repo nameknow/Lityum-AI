@@ -27,19 +27,15 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -61,10 +57,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lityum.ai.AppContainer
 import com.lityum.ai.components.ClaudeColors
-import com.lityum.ai.data.WakeWordEngineMode
-import com.lityum.ai.data.WakeWordOption
 import com.lityum.ai.overlay.FloatingOverlayService
-import com.lityum.ai.overlay.WakeWordService
 import com.lityum.ai.tools.phone.LityumAccessibilityService
 
 @Composable
@@ -77,7 +70,6 @@ fun SettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val settings by container.storage.settings.collectAsState()
     val a11yConnected by LityumAccessibilityService.isConnected.collectAsState()
-    val wakeStatus by WakeWordService.statusText.collectAsState()
 
     var hasOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var hasMic by remember { mutableStateOf(checkPerm(context, Manifest.permission.RECORD_AUDIO)) }
@@ -85,10 +77,6 @@ fun SettingsScreen(
         mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || checkPerm(context, Manifest.permission.POST_NOTIFICATIONS))
     }
     var memoryDraft by remember(settings.customMemory) { mutableStateOf(settings.customMemory) }
-
-    val sherpaFilesPresent = remember {
-        container.storage.kwsModelDir.listFiles()?.any { it.name.endsWith(".onnx") } == true
-    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -182,77 +170,6 @@ fun SettingsScreen(
                     Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.size(6.dp))
                     Text("Yüzen Pencereyi Şimdi Aç", fontWeight = FontWeight.SemiBold)
-                }
-            }
-
-            item {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = ClaudeColors.BorderSubtle)
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = ClaudeColors.Surface,
-                    border = BorderStroke(1.dp, ClaudeColors.BorderSubtle),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.RecordVoiceOver, contentDescription = null, tint = ClaudeColors.Accent)
-                            Spacer(modifier = Modifier.size(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Sesli Uyandırma", style = MaterialTheme.typography.titleSmall, color = ClaudeColors.TextPrimary)
-                                Text(wakeStatus, style = MaterialTheme.typography.labelSmall, color = ClaudeColors.TextSecondary)
-                            }
-                            Switch(
-                                checked = settings.wakeWordEnabled,
-                                onCheckedChange = { enable ->
-                                    if (enable && !hasMic) {
-                                        micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                        Toast.makeText(context, "Önce mikrofon iznini verin.", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        container.storage.updateSettings { it.copy(wakeWordEnabled = enable) }
-                                        if (enable) WakeWordService.start(context) else WakeWordService.stop(context)
-                                    }
-                                }
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            WakeWordOption.entries.forEach { opt ->
-                                FilterChip(
-                                    selected = settings.wakeWord == opt,
-                                    onClick = { container.storage.updateSettings { it.copy(wakeWord = opt) } },
-                                    label = { Text("\"${opt.phrase}\"") },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = ClaudeColors.SurfaceElevated,
-                                        selectedContainerColor = ClaudeColors.AccentSoft,
-                                        selectedLabelColor = ClaudeColors.AccentText
-                                    )
-                                )
-                            }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            WakeWordEngineMode.entries.forEach { mode ->
-                                FilterChip(
-                                    selected = settings.wakeWordEngineMode == mode,
-                                    onClick = { container.storage.updateSettings { it.copy(wakeWordEngineMode = mode) } },
-                                    label = { Text(mode.label) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = ClaudeColors.SurfaceElevated,
-                                        selectedContainerColor = ClaudeColors.AccentSoft,
-                                        selectedLabelColor = ClaudeColors.AccentText
-                                    )
-                                )
-                            }
-                        }
-
-                        if (settings.wakeWordEngineMode == WakeWordEngineMode.SHERPA_ONNX && !sherpaFilesPresent) {
-                            Text(
-                                text = "Sherpa-ONNX model dosyaları (files/kws_model/*.onnx) bulunamadı; sistem çevrimdışı dinleyiciye otomatik geçecek.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ClaudeColors.Warning
-                            )
-                        }
-                    }
                 }
             }
 

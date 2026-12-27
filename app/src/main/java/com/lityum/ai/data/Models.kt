@@ -30,18 +30,6 @@ enum class ThinkingEffort(
 }
 
 @Serializable
-enum class WakeWordOption(val phrase: String) {
-    LITYUM("Lityum"),
-    AETHER("Aether")
-}
-
-@Serializable
-enum class WakeWordEngineMode(val label: String) {
-    SYSTEM_OFFLINE("Sistem Cevrimdisi"),
-    SHERPA_ONNX("Sherpa-ONNX KWS")
-}
-
-@Serializable
 data class ApiProfile(
     val id: String,
     val label: String,
@@ -59,9 +47,6 @@ data class ImageApiConfig(
 
 @Serializable
 data class AppSettings(
-    val wakeWord: WakeWordOption = WakeWordOption.LITYUM,
-    val wakeWordEnabled: Boolean = false,
-    val wakeWordEngineMode: WakeWordEngineMode = WakeWordEngineMode.SYSTEM_OFFLINE,
     val customMemory: String = "",
     val activeProfileId: String? = null,
     val activeConversationId: String? = null,
@@ -98,7 +83,12 @@ data class ChatMessage(
     val thinkingText: String? = null,
     val attachments: List<ChatAttachment> = emptyList(),
     val timestampMs: Long = System.currentTimeMillis(),
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    val modelLabel: String? = null,
+    val provider: ProviderId? = null,
+    val inputTokens: Int? = null,
+    val outputTokens: Int? = null,
+    val cachedTokens: Int? = null
 )
 
 @Serializable

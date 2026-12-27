@@ -25,6 +25,7 @@ import com.lityum.ai.components.LityumTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.roundToInt
 
 class FloatingOverlayService : Service() {
     private lateinit var windowManager: WindowManager
@@ -32,6 +33,12 @@ class FloatingOverlayService : Service() {
     private lateinit var controller: OverlayController
     private var composeView: ComposeView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
+
+    private var expandedX = 0
+    private var expandedY = 0
+    private var minimizedX = 0
+    private var minimizedY = 0
+    private var isCurrentlyMinimized = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -51,14 +58,23 @@ class FloatingOverlayService : Service() {
             onMinimizedChanged = { minimized -> applyWindowMode(minimized) }
         )
 
+        val dm = resources.displayMetrics
+        val expandedWidth = compactOverlayWidthPx()
+        expandedX = ((dm.widthPixels - expandedWidth) / 2).coerceAtLeast(0)
+        expandedY = (dm.heightPixels * 0.62f).roundToInt()
+        minimizedX = (dm.widthPixels - (68 * dm.density).roundToInt()).coerceAtLeast(0)
+        minimizedY = (dm.heightPixels * 0.65f).roundToInt()
+
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            expandedWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.TOP or Gravity.START
+            x = expandedX
+            y = expandedY
             @Suppress("DEPRECATION")
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
@@ -71,6 +87,7 @@ class FloatingOverlayService : Service() {
                 LityumTheme {
                     OverlayUi(
                         controller = controller,
+                        onDragDelta = { dx, dy -> handleDrag(dx, dy) },
                         onContinueInApp = { convoId -> openMainApp(convoId) },
                         onClose = { stopSelf() }
                     )
@@ -108,17 +125,49 @@ class FloatingOverlayService : Service() {
         super.onDestroy()
     }
 
+    private fun compactOverlayWidthPx(): Int {
+        val dm = resources.displayMetrics
+        return minOf((dm.widthPixels * 0.88f).roundToInt(), (336 * dm.density).roundToInt())
+    }
+
+    private fun handleDrag(dx: Float, dy: Float) {
+        val params = layoutParams ?: return
+        val view = composeView ?: return
+        val dm = resources.displayMetrics
+        val viewW = view.width.takeIf { it > 0 } ?: if (isCurrentlyMinimized) (64 * dm.density).roundToInt() else compactOverlayWidthPx()
+        val viewH = view.height.takeIf { it > 0 } ?: (120 * dm.density).roundToInt()
+        val topMargin = (28 * dm.density).roundToInt()
+        val bottomMargin = (24 * dm.density).roundToInt()
+
+        val newX = (params.x + dx.roundToInt()).coerceIn(0, (dm.widthPixels - viewW).coerceAtLeast(0))
+        val newY = (params.y + dy.roundToInt()).coerceIn(topMargin, (dm.heightPixels - viewH - bottomMargin).coerceAtLeast(topMargin))
+        params.x = newX
+        params.y = newY
+        if (isCurrentlyMinimized) {
+            minimizedX = newX
+            minimizedY = newY
+        } else {
+            expandedX = newX
+            expandedY = newY
+        }
+        runCatching { windowManager.updateViewLayout(view, params) }
+    }
+
     private fun applyWindowMode(minimized: Boolean) {
         val params = layoutParams ?: return
         val view = composeView ?: return
+        isCurrentlyMinimized = minimized
+        params.gravity = Gravity.TOP or Gravity.START
         if (minimized) {
             params.width = WindowManager.LayoutParams.WRAP_CONTENT
-            params.gravity = Gravity.BOTTOM or Gravity.END
+            params.x = minimizedX
+            params.y = minimizedY
             params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         } else {
-            params.width = WindowManager.LayoutParams.MATCH_PARENT
-            params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            params.width = compactOverlayWidthPx()
+            params.x = expandedX
+            params.y = expandedY
             params.flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         }

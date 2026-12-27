@@ -32,8 +32,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.lityum.ai.components.BrandIcon
 import com.lityum.ai.components.ClaudeColors
 import com.lityum.ai.components.ThinkingCard
 import com.lityum.ai.data.ChatAttachment
@@ -167,23 +169,75 @@ fun ChatMessageBubble(
                 }
             }
 
-            if (!isUser && !isStreaming && message.text.isNotBlank()) {
-                IconButton(
-                    onClick = {
-                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cb?.setPrimaryClip(ClipData.newPlainText("Lityum AI", message.text))
-                        Toast.makeText(context, "Mesaj kopyalandı", Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier.size(30.dp)
+            if (!isUser && !isStreaming && message.text.isNotBlank() && !message.isError) {
+                val tokenSummary = formatTokenUsage(message.inputTokens, message.outputTokens, message.cachedTokens)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.ContentCopy,
-                        contentDescription = "Kopyala",
-                        tint = ClaudeColors.TextMuted,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    IconButton(
+                        onClick = {
+                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cb?.setPrimaryClip(ClipData.newPlainText("Lityum AI", message.text))
+                            Toast.makeText(context, "Mesaj kopyalandı", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Kopyala",
+                            tint = ClaudeColors.TextMuted,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+
+                    if (message.provider != null || !message.modelLabel.isNullOrBlank() || tokenSummary != null) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            if (message.provider != null || !message.modelLabel.isNullOrBlank()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    message.provider?.let { prov ->
+                                        BrandIcon(provider = prov, size = 13.dp)
+                                    }
+                                    message.modelLabel?.takeIf { it.isNotBlank() }?.let { label ->
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ClaudeColors.TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            if (tokenSummary != null) {
+                                Text(
+                                    text = tokenSummary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ClaudeColors.TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+private fun formatTokenUsage(input: Int?, output: Int?, cached: Int?): String? {
+    val inVal = input ?: 0
+    val outVal = output ?: 0
+    val total = inVal + outVal
+    if (total <= 0) return null
+    val base = "$total token ($inVal giriş · $outVal çıkış)"
+    return if (cached != null && cached > 0) "$base · $cached önbellek" else base
 }

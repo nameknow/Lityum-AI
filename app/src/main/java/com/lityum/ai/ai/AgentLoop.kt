@@ -27,7 +27,10 @@ sealed interface AgentEvent {
     data class Done(
         val finalText: String,
         val finalThinking: String?,
-        val attachments: List<ChatAttachment>
+        val attachments: List<ChatAttachment>,
+        val inputTokens: Int = 0,
+        val outputTokens: Int = 0,
+        val cachedTokens: Int = 0
     ) : AgentEvent
     data class Error(val message: String) : AgentEvent
 }
@@ -66,12 +69,18 @@ class AgentLoop(
         val fullText = StringBuilder()
         val fullThinking = StringBuilder()
         val attachments = mutableListOf<ChatAttachment>()
+        var totalInputTokens = 0
+        var totalOutputTokens = 0
+        var totalCachedTokens = 0
 
         for (step in 1..MAX_STEPS) {
             val stepText = StringBuilder()
             val stepThinking = StringBuilder()
             val pendingCalls = mutableListOf<ToolInvocation>()
             var streamError: String? = null
+            var stepInput = 0
+            var stepOutput = 0
+            var stepCached = 0
 
             val request = LlmRequest(
                 provider = profile.provider,
@@ -106,7 +115,11 @@ class AgentLoop(
                             attachments.add(attachment)
                             emit(AgentEvent.ImageAttached(attachment))
                         }
-                        is LlmStreamEvent.UsageInfo -> Unit
+                        is LlmStreamEvent.UsageInfo -> {
+                            stepInput = maxOf(stepInput, event.inputTokens)
+                            stepOutput = maxOf(stepOutput, event.outputTokens)
+                            stepCached = maxOf(stepCached, event.cachedInputTokens)
+                        }
                         is LlmStreamEvent.Completed -> Unit
                         is LlmStreamEvent.Error -> {
                             streamError = event.message
@@ -119,13 +132,26 @@ class AgentLoop(
                 streamError = e.message ?: "Bilinmeyen akış hatası."
             }
 
+            totalInputTokens += stepInput
+            totalOutputTokens += stepOutput
+            totalCachedTokens += stepCached
+
             if (streamError != null) {
                 emit(AgentEvent.Error(streamError!!))
                 return@flow
             }
 
             if (pendingCalls.isEmpty()) {
-                emit(AgentEvent.Done(fullText.toString(), fullThinking.toString().ifBlank { null }, attachments.toList()))
+                emit(
+                    AgentEvent.Done(
+                        finalText = fullText.toString(),
+                        finalThinking = fullThinking.toString().ifBlank { null },
+                        attachments = attachments.toList(),
+                        inputTokens = totalInputTokens,
+                        outputTokens = totalOutputTokens,
+                        cachedTokens = totalCachedTokens
+                    )
+                )
                 return@flow
             }
 
@@ -229,7 +255,16 @@ class AgentLoop(
             }
         }
 
-        emit(AgentEvent.Done(fullText.toString().ifBlank { "Maksimum araç adımı sayısına ulaşıldı." }, fullThinking.toString().ifBlank { null }, attachments.toList()))
+        emit(
+            AgentEvent.Done(
+                finalText = fullText.toString().ifBlank { "Maksimum araç adımı sayısına ulaşıldı." },
+                finalThinking = fullThinking.toString().ifBlank { null },
+                attachments = attachments.toList(),
+                inputTokens = totalInputTokens,
+                outputTokens = totalOutputTokens,
+                cachedTokens = totalCachedTokens
+            )
+        )
     }.flowOn(Dispatchers.IO)
 
     private fun resolveToolGuide(argsJson: String): String {
