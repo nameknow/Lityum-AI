@@ -213,9 +213,9 @@ fun ChatScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.ic_brand_anthropic),
-                        contentDescription = null,
-                        modifier = Modifier.size(38.dp)
+                        painter = painterResource(id = R.drawable.ic_lityum_logo),
+                        contentDescription = "Lityum AI",
+                        modifier = Modifier.size(58.dp)
                     )
                     Text(
                         text = "Lityum AI",

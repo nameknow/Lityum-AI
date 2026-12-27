@@ -4,10 +4,51 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#38BDF8"
-        android:pathData="M54,24 L76,46 L60,46 L72,84 L32,54 L48,54 Z" />
-    <path
-        android:fillColor="#A78BFA"
-        android:pathData="M54,24 L62,32 L48,54 L32,54 Z" />
+    <group
+        android:translateX="24"
+        android:translateY="24"
+        android:scaleX="1.25"
+        android:scaleY="1.25">
+        <!-- Orbit 1 tilted +35 deg -->
+        <group
+            android:pivotX="24"
+            android:pivotY="24"
+            android:rotation="35">
+            <path
+                android:strokeColor="#D97757"
+                android:strokeWidth="2.3"
+                android:strokeLineCap="round"
+                android:pathData="M6,24 C6,17.8 14.06,13.5 24,13.5 C33.94,13.5 42,17.8 42,24 C42,30.2 33.94,34.5 24,34.5 C14.06,34.5 6,30.2 6,24 Z" />
+        </group>
+        <!-- Orbit 2 tilted -35 deg -->
+        <group
+            android:pivotX="24"
+            android:pivotY="24"
+            android:rotation="-35">
+            <path
+                android:strokeColor="#E8A682"
+                android:strokeWidth="2.1"
+                android:strokeAlpha="0.9"
+                android:strokeLineCap="round"
+                android:pathData="M6,24 C6,17.8 14.06,13.5 24,13.5 C33.94,13.5 42,17.8 42,24 C42,30.2 33.94,34.5 24,34.5 C14.06,34.5 6,30.2 6,24 Z" />
+        </group>
+        <!-- Outer Lithium crystalline spark core -->
+        <path
+            android:fillColor="#D97757"
+            android:pathData="M24,14.5 C24.9,19.8 28.2,23.1 33.5,24 C28.2,24.9 24.9,28.2 24,33.5 C23.1,28.2 19.8,24.9 14.5,24 C19.8,23.1 23.1,19.8 24,14.5 Z" />
+        <!-- Inner warm cream core highlight -->
+        <path
+            android:fillColor="#F2EFE9"
+            android:pathData="M24,19.6 L27.6,24 L24,28.4 L20.4,24 Z" />
+        <!-- 3 orbital electrons representing Lithium (Atomic #3) -->
+        <path
+            android:fillColor="#F2EFE9"
+            android:pathData="M9.3,13.7 m-2.3,0 a2.3,2.3 0 1 0 4.6,0 a2.3,2.3 0 1 0 -4.6,0" />
+        <path
+            android:fillColor="#F2EFE9"
+            android:pathData="M38.7,13.7 m-2.3,0 a2.3,2.3 0 1 0 4.6,0 a2.3,2.3 0 1 0 -4.6,0" />
+        <path
+            android:fillColor="#D97757"
+            android:pathData="M24,36.3 m-2.5,0 a2.5,2.5 0 1 0 5.0,0 a2.5,2.5 0 1 0 -5.0,0" />
+    </group>
 </vector>
