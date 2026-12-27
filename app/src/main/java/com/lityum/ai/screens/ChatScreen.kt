@@ -225,9 +225,10 @@ fun ChatScreen(
                             launchGeminiHandoff(scope, container, activeConvoId, target) { sendingGeminiMessageId = it }
                         },
                         onCancelGeminiHandoff = { target ->
-                            val draft = target.geminiHandoff ?: return@ChatMessageBubble
-                            container.chatRepository.updateMessage(activeConvoId, target.id, persistToDisk = true) {
-                                it.copy(geminiHandoff = draft.copy(status = "CANCELLED"))
+                            target.geminiHandoff?.let { draft ->
+                                container.chatRepository.updateMessage(activeConvoId, target.id, persistToDisk = true) {
+                                    it.copy(geminiHandoff = draft.copy(status = "CANCELLED"))
+                                }
                             }
                         }
                     )

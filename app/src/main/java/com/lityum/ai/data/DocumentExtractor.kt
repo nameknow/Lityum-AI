@@ -325,9 +325,11 @@ object DocumentExtractor {
 
     private fun renderPdfFirstPage(pdfFile: File, outDir: File): String? = runCatching {
         ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-            PdfRenderer(pfd).use { renderer ->
+            val renderer = PdfRenderer(pfd)
+            try {
                 if (renderer.pageCount <= 0) return@runCatching null
-                renderer.openPage(0).use { page ->
+                val page = renderer.openPage(0)
+                try {
                     val scale = (MAX_PREVIEW_WIDTH.toFloat() / page.width.coerceAtLeast(1)).coerceAtMost(2f)
                     val w = (page.width * scale).toInt().coerceAtLeast(1)
                     val h = (page.height * scale).toInt().coerceAtLeast(1)
@@ -338,8 +340,8 @@ object DocumentExtractor {
                     outFile.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
                     bmp.recycle()
                     outFile.absolutePath.takeIf { outFile.exists() && outFile.length() > 0L }
-                }
-            }
+                } finally { page.close() }
+            } finally { renderer.close() }
         }
     }.getOrNull()
 }
