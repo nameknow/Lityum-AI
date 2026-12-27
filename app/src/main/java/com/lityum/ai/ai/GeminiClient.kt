@@ -94,6 +94,8 @@ class GeminiClient(
             for (element in parts) {
                 val part = element as? JsonObject ?: continue
                 val isThought = part["thought"]?.jsonPrimitive?.booleanOrNull == true
+                val thoughtSig = part["thoughtSignature"]?.jsonPrimitive?.contentOrNull
+                    ?: part["thought_signature"]?.jsonPrimitive?.contentOrNull
                 val text = part["text"]?.jsonPrimitive?.contentOrNull
                 if (!text.isNullOrEmpty()) {
                     if (isThought) {
@@ -108,7 +110,16 @@ class GeminiClient(
                     val name = fc["name"]?.jsonPrimitive?.contentOrNull ?: return@let
                     val id = fc["id"]?.jsonPrimitive?.contentOrNull ?: "gem_${UUID.randomUUID().toString().take(8)}"
                     val args = fc["args"]?.toString() ?: "{}"
-                    emitEvent(LlmStreamEvent.ToolCallReady(ToolInvocation(id = id, name = name, argumentsJson = args)))
+                    emitEvent(
+                        LlmStreamEvent.ToolCallReady(
+                            ToolInvocation(
+                                id = id,
+                                name = name,
+                                argumentsJson = args,
+                                thoughtSignature = thoughtSig
+                            )
+                        )
+                    )
                 }
                 part["inlineData"]?.jsonObject?.let { inline ->
                     val b64 = inline["data"]?.jsonPrimitive?.contentOrNull ?: return@let
@@ -161,7 +172,7 @@ class GeminiClient(
                                 if (msg.text.isNotEmpty()) {
                                     add(buildJsonObject { put("text", msg.text) })
                                 }
-                                msg.toolCalls.forEach { call ->
+                                msg.toolCalls.forEachIndexed { callIdx, call ->
                                     val argsObj = runCatching { json.parseToJsonElement(call.argumentsJson) }
                                         .getOrDefault(buildJsonObject {})
                                     add(buildJsonObject {
@@ -169,6 +180,11 @@ class GeminiClient(
                                             put("name", call.name)
                                             put("args", argsObj)
                                         })
+                                        val sig = call.thoughtSignature
+                                            ?: if (callIdx == 0) SKIP_THOUGHT_SIGNATURE else null
+                                        if (!sig.isNullOrBlank()) {
+                                            put("thoughtSignature", sig)
+                                        }
                                     })
                                 }
                             })
@@ -242,5 +258,9 @@ class GeminiClient(
             lower.contains("neon") ||
             lower.contains("carbon") ||
             lower.contains("thinking")
+    }
+
+    companion object {
+        private const val SKIP_THOUGHT_SIGNATURE = "skip_thought_signature_validator"
     }
 }

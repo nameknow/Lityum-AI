@@ -5,6 +5,7 @@ import com.lityum.ai.data.ThinkingEffort
 import com.lityum.ai.tools.ToolInvocation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -51,7 +52,9 @@ class OpenAiCompatClient(
             val retryNoStreamOpts = e.code == 400 && msg.contains("stream_options", ignoreCase = true)
             val retryNoReasoning = tryReasoning && e.code == 400 &&
                 (msg.contains("reasoning", ignoreCase = true) || msg.contains("effort", ignoreCase = true))
-            if (retryNoStreamOpts || retryNoReasoning) {
+            val retryTransient = e.code == 429 || e.code == 503
+            if (retryNoStreamOpts || retryNoReasoning || retryTransient) {
+                if (retryTransient) delay(1500)
                 try {
                     executeStream(
                         url = url,

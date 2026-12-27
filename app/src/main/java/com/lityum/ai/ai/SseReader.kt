@@ -75,9 +75,18 @@ fun parseErrorMessage(code: Int, rawBody: String): String {
     val parsed = runCatching {
         val root = errorJson.parseToJsonElement(rawBody).jsonObject
         val errObj = root["error"]?.jsonObject
-        errObj?.get("message")?.jsonPrimitive?.contentOrNull
+        val baseMsg = errObj?.get("message")?.jsonPrimitive?.contentOrNull
             ?: root["message"]?.jsonPrimitive?.contentOrNull
             ?: root["error"]?.jsonPrimitive?.contentOrNull
+        val meta = errObj?.get("metadata")?.jsonObject
+        val provider = meta?.get("provider_name")?.jsonPrimitive?.contentOrNull
+        val rawDetail = meta?.get("raw")?.jsonPrimitive?.contentOrNull?.take(180)
+        when {
+            !rawDetail.isNullOrBlank() && !provider.isNullOrBlank() -> "$provider: $rawDetail"
+            !rawDetail.isNullOrBlank() -> rawDetail
+            !baseMsg.isNullOrBlank() && !provider.isNullOrBlank() -> "$baseMsg ($provider)"
+            else -> baseMsg
+        }
     }.getOrNull()
     val detail = parsed?.takeIf { it.isNotBlank() }
         ?: rawBody.trim().take(280).ifBlank { "HTTP $code hatası" }
