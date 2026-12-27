@@ -1,7 +1,6 @@
 package com.lityum.ai.ai
 
 import com.lityum.ai.data.ChatMessage
-import com.lityum.ai.data.GeminiHandoffDraft
 import com.lityum.ai.data.MessageRole
 import com.lityum.ai.tools.LityumTool
 import kotlinx.serialization.json.Json
@@ -40,15 +39,6 @@ internal object AgentHistoryBuilder {
             }
         }
 
-    fun parseGeminiDraft(argsJson: String): GeminiHandoffDraft? {
-        val obj = runCatching { json.parseToJsonElement(argsJson).jsonObject }.getOrNull() ?: return null
-        val prompt = obj["prompt"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        if (prompt.isEmpty()) return null
-        val mode = obj["target_mode"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        val model = obj["target_model"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        return GeminiHandoffDraft(prompt = prompt, targetMode = mode, targetModel = model)
-    }
-
     fun resolveToolGuide(argsJson: String, tools: Map<String, LityumTool>): String {
         val toolName = runCatching {
             json.parseToJsonElement(argsJson).jsonObject["tool_name"]?.jsonPrimitive?.contentOrNull
@@ -61,8 +51,6 @@ internal object AgentHistoryBuilder {
     fun toolLabel(name: String): String = when (name) {
         "web_search" -> "Web'de aranıyor..."
         "generate_image" -> "Görsel oluşturuluyor..."
-        "phone_control" -> "Ekran kontrol ediliyor..."
-        "gemini_bridge" -> "Gemini promptu hazırlanıyor..."
         "manage_skills" -> "Beceriler güncelleniyor..."
         else -> "$name çalıştırılıyor..."
     }

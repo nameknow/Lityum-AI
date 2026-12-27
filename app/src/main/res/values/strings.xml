@@ -1,4 +1,3 @@
 <resources>
     <string name="app_name">Lityum AI</string>
-    <string name="accessibility_service_desc">Lityum AI\'nin ekrani okuyabilmesi, dugmelere dokunabilmesi ve Gemini uygulamasina gorev aktarabilmesi icin Erisilebilirlik izni gerekir.</string>
 </resources>

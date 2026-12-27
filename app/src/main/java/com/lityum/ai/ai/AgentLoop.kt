@@ -4,13 +4,11 @@ import com.lityum.ai.data.ApiProfile
 import com.lityum.ai.data.AppStorage
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.ChatMessage
-import com.lityum.ai.data.GeminiHandoffDraft
 import com.lityum.ai.data.ProviderId
 import com.lityum.ai.data.SkillRepository
 import com.lityum.ai.data.WebSource
 import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.ToolInvocation
-import com.lityum.ai.tools.phone.LityumAccessibilityService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -23,7 +21,6 @@ sealed interface AgentEvent {
     data class ToolProgress(val toolName: String, val status: String) : AgentEvent
     data class ImageAttached(val attachment: ChatAttachment) : AgentEvent
     data class WebSourcesFound(val sources: List<WebSource>) : AgentEvent
-    data class GeminiHandoffReady(val draft: GeminiHandoffDraft) : AgentEvent
     data class Done(
         val finalText: String,
         val finalThinking: String?,
@@ -31,7 +28,6 @@ sealed interface AgentEvent {
         val inputTokens: Int = 0,
         val outputTokens: Int = 0,
         val cachedTokens: Int = 0,
-        val geminiHandoff: GeminiHandoffDraft? = null,
         val webSources: List<WebSource> = emptyList()
     ) : AgentEvent
     data class Error(val message: String) : AgentEvent
@@ -60,7 +56,6 @@ class AgentLoop(
         val staticPrefix = PromptCacheBuilder.buildStaticSystemPrefix()
         val dynamicSuffix = PromptCacheBuilder.buildDynamicContextSuffix(
             customMemory = currentSettings.customMemory,
-            activeAppPackage = LityumAccessibilityService.currentPackageName.value,
             enabledSkills = skillRepository.enabledSkills()
         )
         val toolSpecs = PromptCacheBuilder.buildCompactToolSpecs(
@@ -72,7 +67,6 @@ class AgentLoop(
         val fullThinking = StringBuilder()
         val attachments = mutableListOf<ChatAttachment>()
         val collectedSources = LinkedHashMap<String, WebSource>()
-        var pendingGeminiHandoff: GeminiHandoffDraft? = null
         var totalInputTokens = 0
         var totalOutputTokens = 0
         var totalCachedTokens = 0
@@ -150,7 +144,6 @@ class AgentLoop(
                         inputTokens = totalInputTokens,
                         outputTokens = totalOutputTokens,
                         cachedTokens = totalCachedTokens,
-                        geminiHandoff = pendingGeminiHandoff,
                         webSources = collectedSources.values.take(8)
                     )
                 )
@@ -166,7 +159,6 @@ class AgentLoop(
                 )
             )
 
-            val visionFallbacks = mutableListOf<LlmImage>()
             for (call in pendingCalls) {
                 if (call.name == "load_tool_guide") {
                     emit(AgentEvent.ToolProgress(call.name, "Araç kılavuzu yükleniyor..."))
@@ -177,25 +169,6 @@ class AgentLoop(
 
                 if (call.name == "web_search" && !currentSettings.webSearchEnabled) {
                     llmMessages.add(LlmMessage(LlmRole.TOOL, "Web araması kullanıcı tarafından kapatıldı.", toolCallId = call.id, toolName = call.name))
-                    continue
-                }
-
-                if (call.name == "gemini_bridge") {
-                    val draft = AgentHistoryBuilder.parseGeminiDraft(call.argumentsJson)
-                    if (draft == null) {
-                        llmMessages.add(LlmMessage(LlmRole.TOOL, "Hata: prompt boş olamaz.", toolCallId = call.id, toolName = call.name))
-                    } else {
-                        pendingGeminiHandoff = draft
-                        emit(AgentEvent.GeminiHandoffReady(draft))
-                        llmMessages.add(
-                            LlmMessage(
-                                role = LlmRole.TOOL,
-                                text = "Gemini onay kartı sohbet ekranında oluşturuldu. Kullanıcı 'Onayla ve Gönder' düğmesine bastığında Gemini uygulaması açılıp prompt gönderilecek. Şimdi kullanıcıya kısaca sor ve onaylamasını bekle.",
-                                toolCallId = call.id,
-                                toolName = call.name
-                            )
-                        )
-                    }
                     continue
                 }
 
@@ -221,21 +194,9 @@ class AgentLoop(
                     attachments.add(att)
                     emit(AgentEvent.ImageAttached(att))
                 }
-                result.visionImagePath?.let { path ->
-                    PromptCacheBuilder.encodeImageForLlm(path, maxDim = 512)?.let { visionFallbacks.add(it) }
-                }
                 llmMessages.add(LlmMessage(LlmRole.TOOL, result.output, toolCallId = call.id, toolName = call.name))
             }
 
-            if (visionFallbacks.isNotEmpty()) {
-                llmMessages.add(
-                    LlmMessage(
-                        role = LlmRole.USER,
-                        text = "[Auto vision fallback screenshot attached because <3 interactive UI nodes were found. Inspect and choose the next phone_control action.]",
-                        images = visionFallbacks
-                    )
-                )
-            }
             if (stepText.isNotEmpty()) {
                 fullText.append("\n\n")
                 emit(AgentEvent.TextDelta("\n\n"))
@@ -250,7 +211,6 @@ class AgentLoop(
                 inputTokens = totalInputTokens,
                 outputTokens = totalOutputTokens,
                 cachedTokens = totalCachedTokens,
-                geminiHandoff = pendingGeminiHandoff,
                 webSources = collectedSources.values.take(8)
             )
         )

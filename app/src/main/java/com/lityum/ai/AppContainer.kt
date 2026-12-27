@@ -10,9 +10,7 @@ import com.lityum.ai.data.ChatRepository
 import com.lityum.ai.data.KeystoreVault
 import com.lityum.ai.data.SkillRepository
 import com.lityum.ai.tools.LityumTool
-import com.lityum.ai.tools.gemini.GeminiBridgeTool
 import com.lityum.ai.tools.image.ImageGenTool
-import com.lityum.ai.tools.phone.PhoneControlTool
 import com.lityum.ai.tools.skills.SkillManagerTool
 import com.lityum.ai.tools.web.WebSearchTool
 import okhttp3.OkHttpClient
@@ -37,14 +35,11 @@ class AppContainer(context: Context) {
     val geminiClient: GeminiClient by lazy { GeminiClient(httpClient) }
     val anthropicClient: AnthropicClient by lazy { AnthropicClient(httpClient) }
     val openAiCompatClient: OpenAiCompatClient by lazy { OpenAiCompatClient(httpClient) }
-    val geminiBridgeTool: GeminiBridgeTool by lazy { GeminiBridgeTool(appContext) }
 
     val tools: Map<String, LityumTool> by lazy {
         listOf(
             WebSearchTool(httpClient),
             ImageGenTool(storage, httpClient),
-            PhoneControlTool(appContext),
-            geminiBridgeTool,
             SkillManagerTool(skillRepository)
         ).associateBy { it.name }
     }

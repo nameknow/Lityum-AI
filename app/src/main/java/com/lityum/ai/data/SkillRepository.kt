@@ -202,21 +202,6 @@ class SkillRepository(private val file: File) {
                     enabled = true,
                     isBuiltIn = true,
                     updatedAt = now
-                ),
-                LityumSkill(
-                    id = "android-control",
-                    name = "Android Otomasyon",
-                    description = "Güvenli ekran okuma ve adım adım telefon kontrol disiplini.",
-                    instructions = """
-                        Cihaz ekranı okuma ve telefon otomasyonunda güvenlik kurallarını uygula:
-                        1. Her eylemden önce güncel ekran durumunu oku; tahmini koordinat yerine görünen düğme veya öğe kimliğini kullan.
-                        2. Her seferinde tek ve küçük bir adım at; ardından ekranın gerçekten değiştiğini kontrol et.
-                        3. Şifre girme, banka/ödeme onayı, silme veya geri alınamaz gönderim işlemlerinde kullanıcıdan açık onay al.
-                        4. İstenen görev tamamlanınca dur, ne yaptığını kısa ve doğal dille özetle.
-                    """.trimIndent(),
-                    enabled = true,
-                    isBuiltIn = true,
-                    updatedAt = now
                 )
             )
         }

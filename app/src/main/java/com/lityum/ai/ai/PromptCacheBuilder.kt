@@ -16,7 +16,6 @@ object PromptCacheBuilder {
 
     fun buildDynamicContextSuffix(
         customMemory: String,
-        activeAppPackage: String?,
         enabledSkills: List<LityumSkill> = emptyList()
     ): String {
         val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z", Locale.US)
@@ -24,9 +23,6 @@ object PromptCacheBuilder {
         val sb = StringBuilder()
         sb.append("[Runtime Context]\n")
         sb.append("Current time: ").append(nowText)
-        if (!activeAppPackage.isNullOrBlank()) {
-            sb.append("\nForeground app: ").append(activeAppPackage)
-        }
         val trimmedMemory = customMemory.trim()
         if (trimmedMemory.isNotEmpty()) {
             sb.append("\nUser memory:\n").append(trimmedMemory)
@@ -46,9 +42,9 @@ object PromptCacheBuilder {
      */
     fun buildCompactToolSpecs(webSearchEnabled: Boolean = true): List<LlmToolSpec> {
         val availableToolsText = if (webSearchEnabled) {
-            "One of: web_search, generate_image, phone_control, gemini_bridge, manage_skills"
+            "One of: web_search, generate_image, manage_skills"
         } else {
-            "One of: generate_image, phone_control, gemini_bridge, manage_skills"
+            "One of: generate_image, manage_skills"
         }
         return buildList {
             add(
@@ -72,20 +68,6 @@ object PromptCacheBuilder {
                     name = "generate_image",
                     description = "Generate an image via the user's configured Image API and show it inline.",
                     parametersSchemaJson = """{"type":"object","properties":{"prompt":{"type":"string"},"aspect_ratio":{"type":"string"}},"required":["prompt"]}"""
-                )
-            )
-            add(
-                LlmToolSpec(
-                    name = "phone_control",
-                    description = "Read pruned Android screen state and perform taps/typing/scrolls via Accessibility.",
-                    parametersSchemaJson = """{"type":"object","properties":{"action":{"type":"string"},"node_id":{"type":"integer"},"x":{"type":"integer"},"y":{"type":"integer"},"text":{"type":"string"},"direction":{"type":"string"},"package_name":{"type":"string"},"force_full":{"type":"boolean"}},"required":["action"]}"""
-                )
-            )
-            add(
-                LlmToolSpec(
-                    name = "gemini_bridge",
-                    description = "Prepare a task prompt for the Gemini app with optional target_mode (e.g. 'Görev Modu') and target_model; displays an approval card in chat for user confirmation before sending.",
-                    parametersSchemaJson = """{"type":"object","properties":{"prompt":{"type":"string"},"target_mode":{"type":"string"},"target_model":{"type":"string"}},"required":["prompt"]}"""
                 )
             )
             add(
