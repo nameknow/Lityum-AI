@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.LityumAI" parent="android:Theme.Material.NoActionBar" />
+</resources>

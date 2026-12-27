@@ -1,0 +1,3 @@
+-keepattributes *Annotation*, InnerClasses
+-keep class com.lityum.ai.data.** { *; }
+-dontwarn okhttp3.**
