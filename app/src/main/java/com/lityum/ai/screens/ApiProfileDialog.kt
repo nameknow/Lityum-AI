@@ -42,6 +42,7 @@ fun ApiProfileDialog(
     onSave: (label: String, provider: ProviderId, modelId: String, apiKey: String?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val chatProviders = remember { ProviderId.entries.filterNot { it == ProviderId.CLOUDFLARE } }
     var provider by remember { mutableStateOf(initial?.provider ?: ProviderId.GEMINI) }
     var label by remember { mutableStateOf(initial?.label.orEmpty()) }
     var modelId by remember { mutableStateOf(initial?.modelId ?: defaultModelFor(provider)) }
@@ -65,7 +66,7 @@ fun ApiProfileDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Sağlayıcı Seç (7 Sağlayıcı)",
+                    text = "Sağlayıcı Seç (${chatProviders.size} Sağlayıcı)",
                     style = MaterialTheme.typography.labelMedium,
                     color = ClaudeColors.TextSecondary
                 )
@@ -75,7 +76,7 @@ fun ApiProfileDialog(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    ProviderId.entries.forEach { item ->
+                    chatProviders.forEach { item ->
                         FilterChip(
                             selected = provider == item,
                             onClick = {
@@ -164,4 +165,5 @@ fun defaultModelFor(provider: ProviderId): String = when (provider) {
     ProviderId.GROQ -> "openai/gpt-oss-120b"
     ProviderId.OPENROUTER -> "openrouter/auto"
     ProviderId.HUGGINGFACE -> "meta-llama/Llama-3.3-70B-Instruct"
+    ProviderId.CLOUDFLARE -> "@cf/black-forest-labs/flux-1-schnell"
 }

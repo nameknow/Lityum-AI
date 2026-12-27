@@ -116,7 +116,12 @@ class AppStorage(
     fun readProfileKey(profileId: String): String? =
         runCatching { vault.readSecret(profileKeyAlias(profileId)) }.getOrNull()
 
-    fun saveImageConfig(provider: ProviderId, modelId: String, apiKeyPlaintext: String?) {
+    fun saveImageConfig(
+        provider: ProviderId,
+        modelId: String,
+        apiKeyPlaintext: String?,
+        accountId: String = ""
+    ) {
         synchronized(lock) {
             if (!apiKeyPlaintext.isNullOrBlank()) {
                 vault.saveSecret(IMAGE_KEY_ALIAS, apiKeyPlaintext.trim())
@@ -124,7 +129,8 @@ class AppStorage(
             val updated = ImageApiConfig(
                 provider = provider,
                 modelId = modelId.trim(),
-                hasKey = !readImageApiKey().isNullOrBlank()
+                hasKey = !readImageApiKey().isNullOrBlank(),
+                accountId = accountId.trim()
             )
             writeAtomic(imageConfigFile, json.encodeToString(updated))
             _imageConfig.value = updated

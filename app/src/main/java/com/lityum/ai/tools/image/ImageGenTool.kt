@@ -70,7 +70,18 @@ Returns: Confirmation message with local saved file path (the app automatically 
                 ProviderId.OPENAI -> generateWithOpenAi(modelId, apiKey, prompt, aspectRatio)
                 ProviderId.HUGGINGFACE -> generateWithHuggingFace(modelId, apiKey, prompt)
                 ProviderId.OPENROUTER -> generateWithOpenRouter(modelId, apiKey, prompt)
-                else -> throw IllegalStateException("${cfg.provider.displayName} gorsel uretimi icin desteklenmiyor. Gemini, OpenAI, Hugging Face veya OpenRouter secin.")
+                ProviderId.CLOUDFLARE -> {
+                    val (bytes, mime) = CloudflareImageHelper.generate(
+                        httpClient = httpClient,
+                        accountId = cfg.accountId,
+                        modelId = modelId,
+                        apiKey = apiKey,
+                        prompt = prompt,
+                        aspectRatio = aspectRatio
+                    )
+                    GeneratedImageData(bytes, mime)
+                }
+                else -> throw IllegalStateException("${cfg.provider.displayName} gorsel uretimi icin desteklenmiyor. Cloudflare, Gemini, OpenAI, Hugging Face veya OpenRouter secin.")
             }
         }
 

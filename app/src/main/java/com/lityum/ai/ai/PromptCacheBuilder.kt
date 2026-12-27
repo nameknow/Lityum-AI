@@ -24,21 +24,17 @@ object PromptCacheBuilder {
         val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z", Locale.US)
         val nowText = ZonedDateTime.now().format(formatter)
         val sb = StringBuilder()
-        sb.append("[Runtime Context]\n")
-        sb.append("Current time: ").append(nowText)
+        sb.append("[Context]\nTime: ").append(nowText)
         val trimmedMemory = customMemory.trim()
         if (trimmedMemory.isNotEmpty()) {
-            sb.append("\nUser memory:\n").append(trimmedMemory)
+            sb.append("\nMemory:\n").append(trimmedMemory)
         }
         val trimmedMemoryIndex = memoryIndex.trim()
         if (trimmedMemoryIndex.isNotEmpty()) {
-            sb.append("\nStructured memory index (L0 — call memory_tool action=read for L1/L2):\n")
-                .append(trimmedMemoryIndex)
+            sb.append("\nL0 Memory:\n").append(trimmedMemoryIndex)
         }
         if (activeSlashSkill != null) {
-            sb.append("\n[Active Slash Skill: /").append(activeSlashSkill.id)
-                .append(" (").append(activeSlashSkill.name).append(")]\n")
-                .append("Follow these explicit user-invoked instructions for this turn:\n")
+            sb.append("\n[Active Skill /").append(activeSlashSkill.id).append("]\n")
                 .append(activeSlashSkill.instructions)
         }
         val remainingAutoSkills = if (activeSlashSkill != null) {
@@ -47,73 +43,84 @@ object PromptCacheBuilder {
             enabledSkills
         }
         if (remainingAutoSkills.isNotEmpty()) {
-            sb.append("\nEnabled skills (call manage_skills action=read for full instructions):")
+            sb.append("\nSkills:")
             remainingAutoSkills.forEach { skill ->
-                sb.append("\n- ").append(skill.id).append(" (").append(skill.name).append("): ").append(skill.description)
+                sb.append("\n- ").append(skill.id).append(": ").append(skill.description.take(90))
             }
         }
         val trimmedMcp = mcpIndex.trim()
         if (trimmedMcp.isNotEmpty()) {
-            sb.append("\n").append(trimmedMcp)
+            sb.append("\nMCP:\n").append(trimmedMcp)
         }
         return sb.toString()
     }
 
     /**
-     * Layer-1 compact tool declarations only (keeps cached prefix tiny).
-     * Detailed parameter guides are loaded on demand via load_tool_guide.
+     * Layer-1 compact tool declarations only; omits unconfigured tools (Image API, MCP)
+     * so normal turns stay lightweight and models never hallucinate unavailable tools.
      */
-    fun buildCompactToolSpecs(webSearchEnabled: Boolean = true): List<LlmToolSpec> {
-        val availableToolsText = if (webSearchEnabled) {
-            "One of: web_search, generate_image, manage_skills, memory_tool, mcp_tool"
-        } else {
-            "One of: generate_image, manage_skills, memory_tool, mcp_tool"
-        }
+    fun buildCompactToolSpecs(
+        webSearchEnabled: Boolean = true,
+        imageApiReady: Boolean = false,
+        mcpEnabled: Boolean = false
+    ): List<LlmToolSpec> {
+        val guideTargets = buildList {
+            if (webSearchEnabled) add("web_search")
+            if (imageApiReady) add("generate_image")
+            add("manage_skills")
+            add("memory_tool")
+            if (mcpEnabled) add("mcp_tool")
+        }.joinToString(", ")
+
         return buildList {
             add(
                 LlmToolSpec(
                     name = "load_tool_guide",
-                    description = "Load detailed usage instructions for one specific tool on demand.",
-                    parametersSchemaJson = """{"type":"object","properties":{"tool_name":{"type":"string","description":"$availableToolsText"}},"required":["tool_name"]}"""
+                    description = "Load full guide for a tool ($guideTargets).",
+                    parametersSchemaJson = """{"type":"object","properties":{"tool_name":{"type":"string"}},"required":["tool_name"]}"""
                 )
             )
             if (webSearchEnabled) {
                 add(
                     LlmToolSpec(
                         name = "web_search",
-                        description = "Search the web ONLY when needed for current/live facts or unknown info using 1-3 focused queries you write yourself.",
+                        description = "Web search for live/unknown facts (1-3 queries).",
                         parametersSchemaJson = """{"type":"object","properties":{"queries":{"type":"array","items":{"type":"string"}},"fetch_urls":{"type":"array","items":{"type":"string"}}},"required":["queries"]}"""
+                    )
+                )
+            }
+            if (imageApiReady) {
+                add(
+                    LlmToolSpec(
+                        name = "generate_image",
+                        description = "Generate an image with the user's configured Image API.",
+                        parametersSchemaJson = """{"type":"object","properties":{"prompt":{"type":"string"},"aspect_ratio":{"type":"string"}},"required":["prompt"]}"""
                     )
                 )
             }
             add(
                 LlmToolSpec(
-                    name = "generate_image",
-                    description = "Generate an image via the user's configured Image API and show it inline.",
-                    parametersSchemaJson = """{"type":"object","properties":{"prompt":{"type":"string"},"aspect_ratio":{"type":"string"}},"required":["prompt"]}"""
-                )
-            )
-            add(
-                LlmToolSpec(
                     name = "manage_skills",
-                    description = "Read enabled skill instructions on demand, or create/update/toggle/delete skills ONLY when the user explicitly requests it.",
+                    description = "Read skill instructions or manage skills on user request.",
                     parametersSchemaJson = """{"type":"object","properties":{"action":{"type":"string"},"id":{"type":"string"},"name":{"type":"string"},"description":{"type":"string"},"instructions":{"type":"string"},"enabled":{"type":"boolean"},"invocation_mode":{"type":"string"}},"required":["action"]}"""
                 )
             )
             add(
                 LlmToolSpec(
                     name = "memory_tool",
-                    description = "Search past chats and layered memories (L0/L1/L2), or save/supersede durable personal facts.",
+                    description = "Search past chats/L0-L2 memory or save durable facts.",
                     parametersSchemaJson = """{"type":"object","properties":{"action":{"type":"string"},"query":{"type":"string"},"id":{"type":"string"},"topic_key":{"type":"string"},"level":{"type":"string"},"title":{"type":"string"},"l0":{"type":"string"},"l1":{"type":"string"},"l2":{"type":"string"},"limit":{"type":"integer"}},"required":["action"]}"""
                 )
             )
-            add(
-                LlmToolSpec(
-                    name = "mcp_tool",
-                    description = "List, inspect, or call tools from configured remote MCP servers.",
-                    parametersSchemaJson = """{"type":"object","properties":{"action":{"type":"string"},"server":{"type":"string"},"tool_name":{"type":"string"},"arguments":{"type":"object"}},"required":["action"]}"""
+            if (mcpEnabled) {
+                add(
+                    LlmToolSpec(
+                        name = "mcp_tool",
+                        description = "List, inspect, or call tools on configured MCP servers.",
+                        parametersSchemaJson = """{"type":"object","properties":{"action":{"type":"string"},"server":{"type":"string"},"tool_name":{"type":"string"},"arguments":{"type":"object"}},"required":["action"]}"""
+                    )
                 )
-            )
+            }
         }
     }
 

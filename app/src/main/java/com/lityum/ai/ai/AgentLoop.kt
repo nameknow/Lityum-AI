@@ -60,10 +60,14 @@ class AgentLoop(
         }
 
         val currentSettings = storage.settings.value
+        val imgCfg = storage.imageConfig.value
+        val imageApiReady = imgCfg.hasKey &&
+            (imgCfg.provider != ProviderId.CLOUDFLARE || imgCfg.accountId.isNotBlank())
+        val enabledMcp = mcpRepository.enabledServers()
         val client = clientFor(profile.provider)
         val staticPrefix = PromptCacheBuilder.buildStaticSystemPrefix()
         val memoryIndex = MemoryQuerySanitizer.formatPromptIndex(memoryDatabase.activeMemories.value)
-        val mcpIndex = McpProtocolHelper.formatCompactPromptIndex(mcpRepository.enabledServers())
+        val mcpIndex = McpProtocolHelper.formatCompactPromptIndex(enabledMcp)
         val dynamicSuffix = PromptCacheBuilder.buildDynamicContextSuffix(
             customMemory = currentSettings.customMemory,
             enabledSkills = skillRepository.autoModelSkills(),
@@ -72,7 +76,9 @@ class AgentLoop(
             mcpIndex = mcpIndex
         )
         val toolSpecs = PromptCacheBuilder.buildCompactToolSpecs(
-            webSearchEnabled = currentSettings.webSearchEnabled
+            webSearchEnabled = currentSettings.webSearchEnabled,
+            imageApiReady = imageApiReady,
+            mcpEnabled = enabledMcp.isNotEmpty()
         )
         val llmMessages = AgentHistoryBuilder.convertHistory(history).toMutableList()
 
@@ -232,7 +238,7 @@ class AgentLoop(
     private fun clientFor(provider: ProviderId): LlmProviderClient = when (provider) {
         ProviderId.GEMINI -> geminiClient
         ProviderId.ANTHROPIC -> anthropicClient
-        ProviderId.OPENAI, ProviderId.DEEPSEEK, ProviderId.OPENROUTER, ProviderId.GROQ, ProviderId.HUGGINGFACE ->
+        ProviderId.OPENAI, ProviderId.DEEPSEEK, ProviderId.OPENROUTER, ProviderId.GROQ, ProviderId.HUGGINGFACE, ProviderId.CLOUDFLARE ->
             openAiCompatClient
     }
 

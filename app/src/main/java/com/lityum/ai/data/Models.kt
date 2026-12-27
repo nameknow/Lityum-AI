@@ -15,7 +15,8 @@ enum class ProviderId(
     OPENAI("OpenAI", "https://api.openai.com/v1", true, true),
     GROQ("Groq", "https://api.groq.com/openai/v1", true, true),
     OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", false, true),
-    HUGGINGFACE("Hugging Face", "https://router.huggingface.co/v1", false, false)
+    HUGGINGFACE("Hugging Face", "https://router.huggingface.co/v1", false, false),
+    CLOUDFLARE("Cloudflare", "https://api.cloudflare.com/client/v4", false, false)
 }
 
 @Serializable
@@ -42,7 +43,8 @@ data class ApiProfile(
 data class ImageApiConfig(
     val provider: ProviderId = ProviderId.GEMINI,
     val modelId: String = "imagen-4.0-generate-001",
-    val hasKey: Boolean = false
+    val hasKey: Boolean = false,
+    val accountId: String = ""
 )
 
 @Serializable

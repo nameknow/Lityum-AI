@@ -33,6 +33,7 @@ fun BrandIcon(
         ProviderId.GROQ -> R.drawable.ic_brand_groq
         ProviderId.OPENROUTER -> R.drawable.ic_brand_openrouter
         ProviderId.HUGGINGFACE -> R.drawable.ic_brand_huggingface
+        ProviderId.CLOUDFLARE -> R.drawable.ic_brand_cloudflare
     }
 
     val badgeBg = when (provider) {
@@ -43,6 +44,7 @@ fun BrandIcon(
         ProviderId.DEEPSEEK -> Color(0xFF1C2233)
         ProviderId.GROQ -> Color(0xFF2D1E1B)
         ProviderId.HUGGINGFACE -> Color(0xFF2A261B)
+        ProviderId.CLOUDFLARE -> Color(0xFF2E2219)
     }
 
     val inset = (size.value * 0.17f).dp
