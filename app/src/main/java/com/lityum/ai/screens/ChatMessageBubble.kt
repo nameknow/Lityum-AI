@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +45,7 @@ import java.io.File
 fun ChatMessageBubble(
     message: ChatMessage,
     isStreaming: Boolean = false,
+    thinkingEnabled: Boolean = false,
     onImageClick: (ChatAttachment) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -59,11 +61,28 @@ fun ChatMessageBubble(
             horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (!isUser && (!message.thinkingText.isNullOrBlank() || isStreaming)) {
+            if (!isUser && (!message.thinkingText.isNullOrBlank() || (isStreaming && thinkingEnabled && message.text.isEmpty()))) {
                 ThinkingCard(
                     thinkingText = message.thinkingText.orEmpty(),
                     isStreaming = isStreaming && message.text.isEmpty()
                 )
+            } else if (!isUser && isStreaming && !thinkingEnabled && message.text.isEmpty() && !message.isError) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = ClaudeColors.Accent
+                    )
+                    Text(
+                        text = "Yanıtlanıyor...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ClaudeColors.TextSecondary
+                    )
+                }
             }
 
             if (message.attachments.isNotEmpty()) {
@@ -134,7 +153,7 @@ fun ChatMessageBubble(
                             Text(
                                 text = message.text,
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = if (message.isError) ClaudeColors.TextPrimary else ClaudeColors.TextPrimary
+                                color = ClaudeColors.TextPrimary
                             )
                         }
                     }

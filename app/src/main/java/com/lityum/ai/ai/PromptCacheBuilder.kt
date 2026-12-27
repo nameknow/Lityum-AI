@@ -36,33 +36,52 @@ object PromptCacheBuilder {
      * Layer-1 compact tool declarations only (keeps cached prefix tiny).
      * Detailed parameter guides are loaded on demand via load_tool_guide.
      */
-    fun buildCompactToolSpecs(): List<LlmToolSpec> = listOf(
-        LlmToolSpec(
-            name = "load_tool_guide",
-            description = "Load detailed usage instructions for one specific tool on demand.",
-            parametersSchemaJson = """{"type":"object","properties":{"tool_name":{"type":"string","description":"One of: web_search, generate_image, phone_control, gemini_bridge"}},"required":["tool_name"]}"""
-        ),
-        LlmToolSpec(
-            name = "web_search",
-            description = "Search the web using 1-3 focused queries you write yourself (never copy-paste raw user prompts).",
-            parametersSchemaJson = """{"type":"object","properties":{"queries":{"type":"array","items":{"type":"string"}},"fetch_urls":{"type":"array","items":{"type":"string"}}},"required":["queries"]}"""
-        ),
-        LlmToolSpec(
-            name = "generate_image",
-            description = "Generate an image via the user's configured Image API and show it inline.",
-            parametersSchemaJson = """{"type":"object","properties":{"prompt":{"type":"string"},"aspect_ratio":{"type":"string"}},"required":["prompt"]}"""
-        ),
-        LlmToolSpec(
-            name = "phone_control",
-            description = "Read pruned Android screen state and perform taps/typing/scrolls via Accessibility.",
-            parametersSchemaJson = """{"type":"object","properties":{"action":{"type":"string"},"node_id":{"type":"integer"},"x":{"type":"integer"},"y":{"type":"integer"},"text":{"type":"string"},"direction":{"type":"string"},"package_name":{"type":"string"},"force_full":{"type":"boolean"}},"required":["action"]}"""
-        ),
-        LlmToolSpec(
-            name = "gemini_bridge",
-            description = "Prompt-engineer a task and hand it off to the installed Gemini app to run user MCPs.",
-            parametersSchemaJson = """{"type":"object","properties":{"prompt":{"type":"string"},"target_model":{"type":"string"}},"required":["prompt"]}"""
-        )
-    )
+    fun buildCompactToolSpecs(webSearchEnabled: Boolean = true): List<LlmToolSpec> {
+        val availableToolsText = if (webSearchEnabled) {
+            "One of: web_search, generate_image, phone_control, gemini_bridge"
+        } else {
+            "One of: generate_image, phone_control, gemini_bridge"
+        }
+        return buildList {
+            add(
+                LlmToolSpec(
+                    name = "load_tool_guide",
+                    description = "Load detailed usage instructions for one specific tool on demand.",
+                    parametersSchemaJson = """{"type":"object","properties":{"tool_name":{"type":"string","description":"$availableToolsText"}},"required":["tool_name"]}"""
+                )
+            )
+            if (webSearchEnabled) {
+                add(
+                    LlmToolSpec(
+                        name = "web_search",
+                        description = "Search the web using 1-3 focused queries you write yourself (never copy-paste raw user prompts).",
+                        parametersSchemaJson = """{"type":"object","properties":{"queries":{"type":"array","items":{"type":"string"}},"fetch_urls":{"type":"array","items":{"type":"string"}}},"required":["queries"]}"""
+                    )
+                )
+            }
+            add(
+                LlmToolSpec(
+                    name = "generate_image",
+                    description = "Generate an image via the user's configured Image API and show it inline.",
+                    parametersSchemaJson = """{"type":"object","properties":{"prompt":{"type":"string"},"aspect_ratio":{"type":"string"}},"required":["prompt"]}"""
+                )
+            )
+            add(
+                LlmToolSpec(
+                    name = "phone_control",
+                    description = "Read pruned Android screen state and perform taps/typing/scrolls via Accessibility.",
+                    parametersSchemaJson = """{"type":"object","properties":{"action":{"type":"string"},"node_id":{"type":"integer"},"x":{"type":"integer"},"y":{"type":"integer"},"text":{"type":"string"},"direction":{"type":"string"},"package_name":{"type":"string"},"force_full":{"type":"boolean"}},"required":["action"]}"""
+                )
+            )
+            add(
+                LlmToolSpec(
+                    name = "gemini_bridge",
+                    description = "Prompt-engineer a task and hand it off to the installed Gemini app to run user MCPs.",
+                    parametersSchemaJson = """{"type":"object","properties":{"prompt":{"type":"string"},"target_model":{"type":"string"}},"required":["prompt"]}"""
+                )
+            )
+        }
+    }
 
     fun encodeImageForLlm(
         localPath: String,

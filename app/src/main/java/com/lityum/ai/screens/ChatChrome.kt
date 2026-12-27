@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,8 +26,10 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,6 +51,7 @@ import com.lityum.ai.components.BrandIcon
 import com.lityum.ai.components.ClaudeColors
 import com.lityum.ai.data.ApiProfile
 import com.lityum.ai.data.ChatAttachment
+import com.lityum.ai.data.ThinkingEffort
 import java.io.File
 
 @Composable
@@ -162,10 +166,12 @@ fun ChatTopBar(
 fun ChatComposer(
     inputText: String,
     pendingAttachments: List<ChatAttachment>,
+    thinkingEffort: ThinkingEffort,
+    webSearchEnabled: Boolean,
     isListening: Boolean,
     isStreaming: Boolean,
     onInputChange: (String) -> Unit,
-    onPickImage: () -> Unit,
+    onOpenPlusMenu: () -> Unit,
     onRemoveAttachment: (ChatAttachment) -> Unit,
     onMicClick: () -> Unit,
     onPrimaryAction: () -> Unit
@@ -259,16 +265,62 @@ fun ChatComposer(
                 Surface(
                     shape = CircleShape,
                     color = ClaudeColors.SurfaceActive,
-                    onClick = onPickImage,
+                    onClick = onOpenPlusMenu,
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.Add,
-                            contentDescription = "Görsel ekle",
+                            contentDescription = "Sohbete ekle",
                             tint = ClaudeColors.TextPrimary,
                             modifier = Modifier.size(20.dp)
                         )
+                    }
+                }
+
+                if (thinkingEffort != ThinkingEffort.OFF) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = ClaudeColors.AccentSoft,
+                        border = BorderStroke(1.dp, ClaudeColors.Accent.copy(alpha = 0.45f)),
+                        onClick = onOpenPlusMenu,
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Psychology,
+                                contentDescription = "Düşünme eforu",
+                                tint = ClaudeColors.AccentText,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = thinkingEffort.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ClaudeColors.AccentText
+                            )
+                        }
+                    }
+                }
+
+                if (webSearchEnabled) {
+                    Surface(
+                        shape = CircleShape,
+                        color = ClaudeColors.SurfaceActive,
+                        onClick = onOpenPlusMenu,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Language,
+                                contentDescription = "Web araması açık",
+                                tint = ClaudeColors.AccentText,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
 

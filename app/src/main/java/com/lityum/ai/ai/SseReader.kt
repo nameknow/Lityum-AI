@@ -1,10 +1,8 @@
 package com.lityum.ai.ai
 
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -17,10 +15,15 @@ class LlmHttpException(val code: Int, message: String) : IOException(message)
 
 private val errorJson = Json { ignoreUnknownKeys = true }
 
+/**
+ * Executes an SSE request on the caller's coroutine context (callers MUST apply
+ * `.flowOn(Dispatchers.IO)` on the enclosing Flow) so `onEvent` emissions never
+ * violate Kotlin Flow's context preservation invariant.
+ */
 suspend fun OkHttpClient.streamSse(
     request: Request,
     onEvent: suspend (eventType: String?, data: String) -> Unit
-) = withContext(Dispatchers.IO) {
+) {
     val call = newCall(request)
     val job = currentCoroutineContext()[kotlinx.coroutines.Job]
     val handle = job?.invokeOnCompletion { cause ->
@@ -35,7 +38,7 @@ suspend fun OkHttpClient.streamSse(
                 throw LlmHttpException(response.code, parseErrorMessage(response.code, rawBody))
             }
             val source = response.body?.source()
-                ?: throw IOException("Sunucudan bos yanit alindi (HTTP ${response.code}).")
+                ?: throw IOException("Sunucudan boş yanıt alındı (HTTP ${response.code}).")
             var eventType: String? = null
             val dataBuffer = StringBuilder()
 
@@ -77,6 +80,6 @@ fun parseErrorMessage(code: Int, rawBody: String): String {
             ?: root["error"]?.jsonPrimitive?.contentOrNull
     }.getOrNull()
     val detail = parsed?.takeIf { it.isNotBlank() }
-        ?: rawBody.trim().take(280).ifBlank { "HTTP $code hatasi" }
-    return "API Hatasi ($code): $detail"
+        ?: rawBody.trim().take(280).ifBlank { "HTTP $code hatası" }
+    return "API Hatası ($code): $detail"
 }

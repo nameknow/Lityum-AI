@@ -1,6 +1,7 @@
 package com.lityum.ai.ai
 
 import com.lityum.ai.data.ProviderId
+import com.lityum.ai.data.ThinkingEffort
 import com.lityum.ai.tools.ToolInvocation
 import kotlinx.coroutines.flow.Flow
 
@@ -39,7 +40,8 @@ data class LlmRequest(
     val dynamicContextSuffix: String,
     val messages: List<LlmMessage>,
     val tools: List<LlmToolSpec>,
-    val maxTokens: Int = 4096
+    val maxTokens: Int = 4096,
+    val thinkingEffort: ThinkingEffort = ThinkingEffort.OFF
 )
 
 sealed interface LlmStreamEvent {

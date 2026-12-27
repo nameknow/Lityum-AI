@@ -2,10 +2,13 @@ package com.lityum.ai.ai
 
 import android.util.Base64
 import com.lityum.ai.data.ProviderId
+import com.lityum.ai.data.ThinkingEffort
 import com.lityum.ai.tools.ToolInvocation
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -31,7 +34,8 @@ class GeminiClient(
 
     override fun stream(request: LlmRequest): Flow<LlmStreamEvent> = flow {
         val url = "${ProviderId.GEMINI.baseUrl}/models/${request.modelId}:streamGenerateContent?alt=sse"
-        val shouldTryThinking = supportsThinkingConfig(request.modelId)
+        val shouldTryThinking = request.thinkingEffort != ThinkingEffort.OFF &&
+            supportsThinkingConfig(request.modelId)
         try {
             executeStream(url, request, includeThinking = shouldTryThinking) { emit(it) }
         } catch (e: LlmHttpException) {
@@ -41,17 +45,17 @@ class GeminiClient(
                 } catch (retryErr: CancellationException) {
                     throw retryErr
                 } catch (retryErr: Exception) {
-                    emit(LlmStreamEvent.Error(retryErr.message ?: "Gemini istegi basarisiz oldu.", (retryErr as? LlmHttpException)?.code))
+                    emit(LlmStreamEvent.Error(retryErr.message ?: "Gemini isteği başarısız oldu.", (retryErr as? LlmHttpException)?.code))
                 }
             } else {
-                emit(LlmStreamEvent.Error(e.message ?: "Gemini HTTP hatasi.", e.code))
+                emit(LlmStreamEvent.Error(e.message ?: "Gemini HTTP hatası.", e.code))
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            emit(LlmStreamEvent.Error(e.message ?: "Gemini baglanti hatasi."))
+            emit(LlmStreamEvent.Error(e.message ?: "Gemini bağlantı hatası."))
         }
-    }
+    }.flowOn(Dispatchers.IO)
 
     private suspend fun executeStream(
         url: String,
@@ -71,7 +75,7 @@ class GeminiClient(
             if (data.isBlank() || data == "[DONE]") return@streamSse
             val root = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return@streamSse
             root["error"]?.jsonObject?.let { err ->
-                val msg = err["message"]?.jsonPrimitive?.contentOrNull ?: "Gemini akis hatasi"
+                val msg = err["message"]?.jsonPrimitive?.contentOrNull ?: "Gemini akış hatası"
                 emitEvent(LlmStreamEvent.Error(msg, err["code"]?.jsonPrimitive?.intOrNull))
                 return@streamSse
             }
@@ -93,7 +97,9 @@ class GeminiClient(
                 val text = part["text"]?.jsonPrimitive?.contentOrNull
                 if (!text.isNullOrEmpty()) {
                     if (isThought) {
-                        emitEvent(LlmStreamEvent.ThinkingDelta(text))
+                        if (request.thinkingEffort != ThinkingEffort.OFF) {
+                            emitEvent(LlmStreamEvent.ThinkingDelta(text))
+                        }
                     } else {
                         emitEvent(LlmStreamEvent.TextDelta(text))
                     }
@@ -213,10 +219,19 @@ class GeminiClient(
             if (includeThinking) {
                 put("thinkingConfig", buildJsonObject {
                     put("includeThoughts", true)
+                    val budget = thinkingBudgetFor(request.thinkingEffort)
+                    if (budget > 0) put("thinkingBudget", budget)
                 })
             }
         })
     }.toString()
+
+    private fun thinkingBudgetFor(effort: ThinkingEffort): Int = when (effort) {
+        ThinkingEffort.OFF -> 0
+        ThinkingEffort.LOW -> 1024
+        ThinkingEffort.MEDIUM -> 4096
+        ThinkingEffort.HIGH -> 12288
+    }
 
     private fun supportsThinkingConfig(modelId: String): Boolean {
         val lower = modelId.lowercase()

@@ -19,6 +19,17 @@ enum class ProviderId(
 }
 
 @Serializable
+enum class ThinkingEffort(
+    val label: String,
+    val description: String
+) {
+    OFF("Kapalı", "Hızlı ve doğrudan yanıt"),
+    LOW("Düşük", "Hafif akıl yürütme"),
+    MEDIUM("Orta", "Dengeli derin düşünme"),
+    HIGH("Yüksek", "Maksimum akıl yürütme")
+}
+
+@Serializable
 enum class WakeWordOption(val phrase: String) {
     LITYUM("Lityum"),
     AETHER("Aether")
@@ -53,7 +64,9 @@ data class AppSettings(
     val wakeWordEngineMode: WakeWordEngineMode = WakeWordEngineMode.SYSTEM_OFFLINE,
     val customMemory: String = "",
     val activeProfileId: String? = null,
-    val activeConversationId: String? = null
+    val activeConversationId: String? = null,
+    val thinkingEffort: ThinkingEffort = ThinkingEffort.OFF,
+    val webSearchEnabled: Boolean = true
 )
 
 @Serializable

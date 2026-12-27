@@ -1,10 +1,13 @@
 package com.lityum.ai.ai
 
 import com.lityum.ai.data.ProviderId
+import com.lityum.ai.data.ThinkingEffort
 import com.lityum.ai.tools.ToolInvocation
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -28,13 +31,41 @@ class AnthropicClient(
 
     override fun stream(request: LlmRequest): Flow<LlmStreamEvent> = flow {
         val url = "${ProviderId.ANTHROPIC.baseUrl}/messages"
+        val shouldTryThinking = request.thinkingEffort != ThinkingEffort.OFF
+        try {
+            executeStream(url, request, includeThinking = shouldTryThinking) { emit(it) }
+        } catch (e: LlmHttpException) {
+            if (shouldTryThinking && e.code == 400 && e.message.orEmpty().contains("thinking", ignoreCase = true)) {
+                try {
+                    executeStream(url, request, includeThinking = false) { emit(it) }
+                } catch (retryErr: CancellationException) {
+                    throw retryErr
+                } catch (retryErr: Exception) {
+                    emit(LlmStreamEvent.Error(retryErr.message ?: "Anthropic isteği başarısız oldu.", (retryErr as? LlmHttpException)?.code))
+                }
+            } else {
+                emit(LlmStreamEvent.Error(e.message ?: "Anthropic HTTP hatası.", e.code))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emit(LlmStreamEvent.Error(e.message ?: "Anthropic bağlantı hatası.", (e as? LlmHttpException)?.code))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    private suspend fun executeStream(
+        url: String,
+        request: LlmRequest,
+        includeThinking: Boolean,
+        emitEvent: suspend (LlmStreamEvent) -> Unit
+    ) {
         val httpReq = Request.Builder()
             .url(url)
             .addHeader("x-api-key", request.apiKey)
             .addHeader("anthropic-version", "2023-06-01")
             .addHeader("content-type", "application/json")
             .addHeader("Accept", "text/event-stream")
-            .post(buildPayload(request).toRequestBody(mediaType))
+            .post(buildPayload(request, includeThinking).toRequestBody(mediaType))
             .build()
 
         val activeTools = mutableMapOf<Int, PendingToolBlock>()
@@ -42,83 +73,88 @@ class AnthropicClient(
         var outputTokens = 0
         var cachedTokens = 0
 
-        try {
-            httpClient.streamSse(httpReq) { eventType, data ->
-                if (data.isBlank() || data == "[DONE]") return@streamSse
-                val root = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return@streamSse
-                val resolvedType = eventType ?: root["type"]?.jsonPrimitive?.contentOrNull
-                when (resolvedType) {
-                    "message_start" -> {
-                        val usage = root["message"]?.jsonObject?.get("usage")?.jsonObject
-                        inputTokens = usage?.get("input_tokens")?.jsonPrimitive?.intOrNull ?: inputTokens
-                        cachedTokens = usage?.get("cache_read_input_tokens")?.jsonPrimitive?.intOrNull ?: cachedTokens
-                    }
-                    "content_block_start" -> {
-                        val index = root["index"]?.jsonPrimitive?.intOrNull ?: return@streamSse
-                        val block = root["content_block"]?.jsonObject ?: return@streamSse
-                        if (block["type"]?.jsonPrimitive?.contentOrNull == "tool_use") {
-                            val id = block["id"]?.jsonPrimitive?.contentOrNull ?: "tool_$index"
-                            val name = block["name"]?.jsonPrimitive?.contentOrNull ?: return@streamSse
-                            activeTools[index] = PendingToolBlock(id, name)
-                        }
-                    }
-                    "content_block_delta" -> {
-                        val index = root["index"]?.jsonPrimitive?.intOrNull ?: 0
-                        val delta = root["delta"]?.jsonObject ?: return@streamSse
-                        when (delta["type"]?.jsonPrimitive?.contentOrNull) {
-                            "text_delta" -> {
-                                delta["text"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }?.let {
-                                    emit(LlmStreamEvent.TextDelta(it))
-                                }
-                            }
-                            "thinking_delta" -> {
-                                delta["thinking"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }?.let {
-                                    emit(LlmStreamEvent.ThinkingDelta(it))
-                                }
-                            }
-                            "input_json_delta" -> {
-                                delta["partial_json"]?.jsonPrimitive?.contentOrNull?.let { part ->
-                                    activeTools[index]?.args?.append(part)
-                                }
-                            }
-                        }
-                    }
-                    "content_block_stop" -> {
-                        val index = root["index"]?.jsonPrimitive?.intOrNull ?: return@streamSse
-                        val pending = activeTools.remove(index) ?: return@streamSse
-                        val argsJson = pending.args.toString().ifBlank { "{}" }
-                        emit(LlmStreamEvent.ToolCallReady(ToolInvocation(pending.id, pending.name, argsJson)))
-                    }
-                    "message_delta" -> {
-                        val usage = root["usage"]?.jsonObject
-                        outputTokens = usage?.get("output_tokens")?.jsonPrimitive?.intOrNull ?: outputTokens
-                        emit(LlmStreamEvent.UsageInfo(inputTokens, outputTokens, cachedTokens))
-                    }
-                    "error" -> {
-                        val msg = root["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
-                            ?: "Anthropic akis hatasi"
-                        emit(LlmStreamEvent.Error(msg))
-                        return@streamSse
+        httpClient.streamSse(httpReq) { eventType, data ->
+            if (data.isBlank() || data == "[DONE]") return@streamSse
+            val root = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return@streamSse
+            val resolvedType = eventType ?: root["type"]?.jsonPrimitive?.contentOrNull
+            when (resolvedType) {
+                "message_start" -> {
+                    val usage = root["message"]?.jsonObject?.get("usage")?.jsonObject
+                    inputTokens = usage?.get("input_tokens")?.jsonPrimitive?.intOrNull ?: inputTokens
+                    cachedTokens = usage?.get("cache_read_input_tokens")?.jsonPrimitive?.intOrNull ?: cachedTokens
+                }
+                "content_block_start" -> {
+                    val index = root["index"]?.jsonPrimitive?.intOrNull ?: return@streamSse
+                    val block = root["content_block"]?.jsonObject ?: return@streamSse
+                    if (block["type"]?.jsonPrimitive?.contentOrNull == "tool_use") {
+                        val id = block["id"]?.jsonPrimitive?.contentOrNull ?: "tool_$index"
+                        val name = block["name"]?.jsonPrimitive?.contentOrNull ?: return@streamSse
+                        activeTools[index] = PendingToolBlock(id, name)
                     }
                 }
+                "content_block_delta" -> {
+                    val index = root["index"]?.jsonPrimitive?.intOrNull ?: 0
+                    val delta = root["delta"]?.jsonObject ?: return@streamSse
+                    when (delta["type"]?.jsonPrimitive?.contentOrNull) {
+                        "text_delta" -> {
+                            delta["text"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }?.let {
+                                emitEvent(LlmStreamEvent.TextDelta(it))
+                            }
+                        }
+                        "thinking_delta" -> {
+                            delta["thinking"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }?.let {
+                                emitEvent(LlmStreamEvent.ThinkingDelta(it))
+                            }
+                        }
+                        "input_json_delta" -> {
+                            delta["partial_json"]?.jsonPrimitive?.contentOrNull?.let { part ->
+                                activeTools[index]?.args?.append(part)
+                            }
+                        }
+                    }
+                }
+                "content_block_stop" -> {
+                    val index = root["index"]?.jsonPrimitive?.intOrNull ?: return@streamSse
+                    val pending = activeTools.remove(index) ?: return@streamSse
+                    val argsJson = pending.args.toString().ifBlank { "{}" }
+                    emitEvent(LlmStreamEvent.ToolCallReady(ToolInvocation(pending.id, pending.name, argsJson)))
+                }
+                "message_delta" -> {
+                    val usage = root["usage"]?.jsonObject
+                    outputTokens = usage?.get("output_tokens")?.jsonPrimitive?.intOrNull ?: outputTokens
+                    emitEvent(LlmStreamEvent.UsageInfo(inputTokens, outputTokens, cachedTokens))
+                }
+                "error" -> {
+                    val msg = root["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
+                        ?: "Anthropic akış hatası"
+                    emitEvent(LlmStreamEvent.Error(msg))
+                    return@streamSse
+                }
             }
-            activeTools.values.forEach { pending ->
-                emit(LlmStreamEvent.ToolCallReady(ToolInvocation(pending.id, pending.name, pending.args.toString().ifBlank { "{}" })))
-            }
-            emit(LlmStreamEvent.Completed)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            emit(LlmStreamEvent.Error(e.message ?: "Anthropic baglanti hatasi.", (e as? LlmHttpException)?.code))
         }
+        activeTools.values.forEach { pending ->
+            emitEvent(LlmStreamEvent.ToolCallReady(ToolInvocation(pending.id, pending.name, pending.args.toString().ifBlank { "{}" })))
+        }
+        emitEvent(LlmStreamEvent.Completed)
     }
 
-    private fun buildPayload(request: LlmRequest): String = buildJsonObject {
+    private fun buildPayload(request: LlmRequest, includeThinking: Boolean): String = buildJsonObject {
+        val thinkingBudget = if (includeThinking) thinkingBudgetFor(request.thinkingEffort) else 0
+        val effectiveMaxTokens = if (thinkingBudget > 0) {
+            maxOf(request.maxTokens, thinkingBudget + 4096)
+        } else {
+            request.maxTokens
+        }
         put("model", request.modelId)
-        put("max_tokens", request.maxTokens)
+        put("max_tokens", effectiveMaxTokens)
         put("stream", true)
+        if (thinkingBudget > 0) {
+            put("thinking", buildJsonObject {
+                put("type", "enabled")
+                put("budget_tokens", thinkingBudget)
+            })
+        }
         put("system", buildJsonArray {
-            // Mandatory prompt caching rule: cache_control ephemeral on static prefix block
             add(buildJsonObject {
                 put("type", "text")
                 put("text", request.staticSystemPrefix)
@@ -203,7 +239,6 @@ class AnthropicClient(
                         i++
                     }
                     LlmRole.TOOL -> {
-                        // Group consecutive tool results into a single user message for Anthropic
                         add(buildJsonObject {
                             put("role", "user")
                             put("content", buildJsonArray {
@@ -223,4 +258,11 @@ class AnthropicClient(
             }
         })
     }.toString()
+
+    private fun thinkingBudgetFor(effort: ThinkingEffort): Int = when (effort) {
+        ThinkingEffort.OFF -> 0
+        ThinkingEffort.LOW -> 1024
+        ThinkingEffort.MEDIUM -> 4096
+        ThinkingEffort.HIGH -> 10240
+    }
 }

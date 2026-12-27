@@ -10,8 +10,10 @@ import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.ToolInvocation
 import com.lityum.ai.tools.phone.LityumAccessibilityService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -45,17 +47,20 @@ class AgentLoop(
     ): Flow<AgentEvent> = flow {
         val apiKey = storage.readProfileKey(profile.id)
         if (apiKey.isNullOrBlank()) {
-            emit(AgentEvent.Error("${profile.provider.displayName} (${profile.label}) icin API anahtari bulunamadi. API sekmesinden ekleyin."))
+            emit(AgentEvent.Error("${profile.provider.displayName} (${profile.label}) için API anahtarı bulunamadı. API sekmesinden ekleyin."))
             return@flow
         }
 
+        val currentSettings = storage.settings.value
         val client = clientFor(profile.provider)
         val staticPrefix = PromptCacheBuilder.buildStaticSystemPrefix()
         val dynamicSuffix = PromptCacheBuilder.buildDynamicContextSuffix(
-            customMemory = storage.settings.value.customMemory,
+            customMemory = currentSettings.customMemory,
             activeAppPackage = LityumAccessibilityService.currentPackageName.value
         )
-        val toolSpecs = PromptCacheBuilder.buildCompactToolSpecs()
+        val toolSpecs = PromptCacheBuilder.buildCompactToolSpecs(
+            webSearchEnabled = currentSettings.webSearchEnabled
+        )
         val llmMessages = convertHistory(history).toMutableList()
 
         val fullText = StringBuilder()
@@ -75,7 +80,8 @@ class AgentLoop(
                 staticSystemPrefix = staticPrefix,
                 dynamicContextSuffix = dynamicSuffix,
                 messages = llmMessages.toList(),
-                tools = toolSpecs
+                tools = toolSpecs,
+                thinkingEffort = currentSettings.thinkingEffort
             )
 
             try {
@@ -110,7 +116,7 @@ class AgentLoop(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                streamError = e.message ?: "Bilinmeyen akis hatasi."
+                streamError = e.message ?: "Bilinmeyen akış hatası."
             }
 
             if (streamError != null) {
@@ -135,7 +141,7 @@ class AgentLoop(
             val visionFallbacks = mutableListOf<LlmImage>()
             for (call in pendingCalls) {
                 if (call.name == "load_tool_guide") {
-                    emit(AgentEvent.ToolProgress(call.name, "Arac kilavuzu yukleniyor..."))
+                    emit(AgentEvent.ToolProgress(call.name, "Araç kılavuzu yükleniyor..."))
                     val guideText = resolveToolGuide(call.argumentsJson)
                     llmMessages.add(
                         LlmMessage(
@@ -148,12 +154,24 @@ class AgentLoop(
                     continue
                 }
 
+                if (call.name == "web_search" && !currentSettings.webSearchEnabled) {
+                    llmMessages.add(
+                        LlmMessage(
+                            role = LlmRole.TOOL,
+                            text = "Web araması kullanıcı tarafından kapatıldı.",
+                            toolCallId = call.id,
+                            toolName = call.name
+                        )
+                    )
+                    continue
+                }
+
                 val tool = tools[call.name]
                 if (tool == null) {
                     llmMessages.add(
                         LlmMessage(
                             role = LlmRole.TOOL,
-                            text = "Hata: '${call.name}' adinda bir arac bulunamadi.",
+                            text = "Hata: '${call.name}' adında bir araç bulunamadı.",
                             toolCallId = call.id,
                             toolName = call.name
                         )
@@ -164,11 +182,11 @@ class AgentLoop(
                 emit(AgentEvent.ToolProgress(call.name, toolLabel(call.name)))
                 val result = runCatching { tool.execute(call.argumentsJson) }
                     .getOrElse { err ->
-                        emit(AgentEvent.ToolProgress(call.name, "Arac hatasi"))
+                        emit(AgentEvent.ToolProgress(call.name, "Araç hatası"))
                         llmMessages.add(
                             LlmMessage(
                                 role = LlmRole.TOOL,
-                                text = "Arac calistirma hatasi: ${err.message}",
+                                text = "Araç çalıştırma hatası: ${err.message}",
                                 toolCallId = call.id,
                                 toolName = call.name
                             )
@@ -211,15 +229,15 @@ class AgentLoop(
             }
         }
 
-        emit(AgentEvent.Done(fullText.toString().ifBlank { "Maksimum arac adimi sayisina ulasildi." }, fullThinking.toString().ifBlank { null }, attachments.toList()))
-    }
+        emit(AgentEvent.Done(fullText.toString().ifBlank { "Maksimum araç adımı sayısına ulaşıldı." }, fullThinking.toString().ifBlank { null }, attachments.toList()))
+    }.flowOn(Dispatchers.IO)
 
     private fun resolveToolGuide(argsJson: String): String {
         val toolName = runCatching {
             json.parseToJsonElement(argsJson).jsonObject["tool_name"]?.jsonPrimitive?.contentOrNull
         }.getOrNull()?.trim().orEmpty()
         val tool = tools[toolName]
-            ?: return "Bilinmeyen arac: '$toolName'. Mevcut araclar: ${tools.keys.joinToString(", ")}"
+            ?: return "Bilinmeyen araç: '$toolName'. Mevcut araçlar: ${tools.keys.joinToString(", ")}"
         return tool.detailedGuide
     }
 
@@ -248,11 +266,11 @@ class AgentLoop(
         }
 
     private fun toolLabel(name: String): String = when (name) {
-        "web_search" -> "Web'de araniyor..."
-        "generate_image" -> "Gorsel olusturuluyor..."
+        "web_search" -> "Web'de aranıyor..."
+        "generate_image" -> "Görsel oluşturuluyor..."
         "phone_control" -> "Ekran kontrol ediliyor..."
-        "gemini_bridge" -> "Gemini uygulamasina aktariliyor..."
-        else -> "$name calistiriliyor..."
+        "gemini_bridge" -> "Gemini uygulamasına aktarılıyor..."
+        else -> "$name çalıştırılıyor..."
     }
 
     private fun mimeForPath(path: String): String = when {

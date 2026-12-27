@@ -1,10 +1,13 @@
 package com.lityum.ai.ai
 
 import com.lityum.ai.data.ProviderId
+import com.lityum.ai.data.ThinkingEffort
 import com.lityum.ai.tools.ToolInvocation
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -34,38 +37,55 @@ class OpenAiCompatClient(
 
     override fun stream(request: LlmRequest): Flow<LlmStreamEvent> = flow {
         val url = "${request.provider.baseUrl}/chat/completions"
+        val tryReasoning = request.thinkingEffort != ThinkingEffort.OFF &&
+            request.provider in setOf(ProviderId.OPENAI, ProviderId.OPENROUTER, ProviderId.GROQ)
         try {
-            executeStream(url, request, includeStreamOptions = true) { emit(it) }
+            executeStream(
+                url = url,
+                request = request,
+                includeStreamOptions = true,
+                includeReasoningEffort = tryReasoning
+            ) { emit(it) }
         } catch (e: LlmHttpException) {
-            if (e.code == 400 && e.message.orEmpty().contains("stream_options", ignoreCase = true)) {
+            val msg = e.message.orEmpty()
+            val retryNoStreamOpts = e.code == 400 && msg.contains("stream_options", ignoreCase = true)
+            val retryNoReasoning = tryReasoning && e.code == 400 &&
+                (msg.contains("reasoning", ignoreCase = true) || msg.contains("effort", ignoreCase = true))
+            if (retryNoStreamOpts || retryNoReasoning) {
                 try {
-                    executeStream(url, request, includeStreamOptions = false) { emit(it) }
+                    executeStream(
+                        url = url,
+                        request = request,
+                        includeStreamOptions = !retryNoStreamOpts,
+                        includeReasoningEffort = tryReasoning && !retryNoReasoning
+                    ) { emit(it) }
                 } catch (retryErr: CancellationException) {
                     throw retryErr
                 } catch (retryErr: Exception) {
-                    emit(LlmStreamEvent.Error(retryErr.message ?: "${request.provider.displayName} hatasi.", (retryErr as? LlmHttpException)?.code))
+                    emit(LlmStreamEvent.Error(retryErr.message ?: "${request.provider.displayName} hatası.", (retryErr as? LlmHttpException)?.code))
                 }
             } else {
-                emit(LlmStreamEvent.Error(e.message ?: "${request.provider.displayName} HTTP hatasi.", e.code))
+                emit(LlmStreamEvent.Error(e.message ?: "${request.provider.displayName} HTTP hatası.", e.code))
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            emit(LlmStreamEvent.Error(e.message ?: "${request.provider.displayName} baglanti hatasi."))
+            emit(LlmStreamEvent.Error(e.message ?: "${request.provider.displayName} bağlantı hatası."))
         }
-    }
+    }.flowOn(Dispatchers.IO)
 
     private suspend fun executeStream(
         url: String,
         request: LlmRequest,
         includeStreamOptions: Boolean,
+        includeReasoningEffort: Boolean,
         emitEvent: suspend (LlmStreamEvent) -> Unit
     ) {
         val reqBuilder = Request.Builder()
             .url(url)
             .addHeader("Authorization", "Bearer ${request.apiKey}")
             .addHeader("Accept", "text/event-stream")
-            .post(buildPayload(request, includeStreamOptions).toRequestBody(mediaType))
+            .post(buildPayload(request, includeStreamOptions, includeReasoningEffort).toRequestBody(mediaType))
         if (request.provider == ProviderId.OPENROUTER) {
             reqBuilder.addHeader("HTTP-Referer", "https://github.com/nameknow/Lityum-AI")
             reqBuilder.addHeader("X-Title", "Lityum AI")
@@ -76,7 +96,7 @@ class OpenAiCompatClient(
             if (data.isBlank() || data == "[DONE]") return@streamSse
             val root = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return@streamSse
             root["error"]?.jsonObject?.let { err ->
-                val msg = err["message"]?.jsonPrimitive?.contentOrNull ?: "Akis hatasi"
+                val msg = err["message"]?.jsonPrimitive?.contentOrNull ?: "Akış hatası"
                 emitEvent(LlmStreamEvent.Error(msg, err["code"]?.jsonPrimitive?.intOrNull))
                 return@streamSse
             }
@@ -94,7 +114,7 @@ class OpenAiCompatClient(
 
             val reasoning = delta["reasoning_content"]?.jsonPrimitive?.contentOrNull
                 ?: delta["reasoning"]?.jsonPrimitive?.contentOrNull
-            if (!reasoning.isNullOrEmpty()) {
+            if (!reasoning.isNullOrEmpty() && request.thinkingEffort != ThinkingEffort.OFF) {
                 emitEvent(LlmStreamEvent.ThinkingDelta(reasoning))
             }
             val content = delta["content"]?.jsonPrimitive?.contentOrNull
@@ -121,16 +141,30 @@ class OpenAiCompatClient(
         emitEvent(LlmStreamEvent.Completed)
     }
 
-    private fun buildPayload(request: LlmRequest, includeStreamOptions: Boolean): String = buildJsonObject {
+    private fun buildPayload(
+        request: LlmRequest,
+        includeStreamOptions: Boolean,
+        includeReasoningEffort: Boolean
+    ): String = buildJsonObject {
         put("model", request.modelId)
         put("stream", true)
         put("max_tokens", request.maxTokens)
+        if (includeReasoningEffort) {
+            val effortStr = when (request.thinkingEffort) {
+                ThinkingEffort.LOW -> "low"
+                ThinkingEffort.MEDIUM -> "medium"
+                ThinkingEffort.HIGH -> "high"
+                ThinkingEffort.OFF -> null
+            }
+            if (effortStr != null) {
+                put("reasoning_effort", effortStr)
+            }
+        }
         if (includeStreamOptions && request.provider != ProviderId.HUGGINGFACE) {
             put("stream_options", buildJsonObject { put("include_usage", true) })
         }
         val lastUserIndex = request.messages.indexOfLast { it.role == LlmRole.USER }
         put("messages", buildJsonArray {
-            // Static byte-identical prefix kept strictly at index 0 for automatic prefix caching
             add(buildJsonObject {
                 put("role", "system")
                 put("content", request.staticSystemPrefix)

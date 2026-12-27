@@ -50,12 +50,14 @@ import com.lityum.ai.AppContainer
 import com.lityum.ai.R
 import com.lityum.ai.ai.AgentEvent
 import com.lityum.ai.components.ClaudeColors
+import com.lityum.ai.components.ComposerMenuSheet
 import com.lityum.ai.components.ImageViewerDialog
 import com.lityum.ai.components.ModelPickerSheet
 import com.lityum.ai.components.SpeechInputHelper
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.ChatMessage
 import com.lityum.ai.data.MessageRole
+import com.lityum.ai.data.ThinkingEffort
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -85,6 +87,7 @@ fun ChatScreen(
     var inputText by remember { mutableStateOf("") }
     var pendingAttachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
     var showModelSheet by remember { mutableStateOf(false) }
+    var showComposerMenu by remember { mutableStateOf(false) }
     var viewerAttachment by remember { mutableStateOf<ChatAttachment?>(null) }
     var isListening by remember { mutableStateOf(false) }
     var streamingMessageId by remember { mutableStateOf<String?>(null) }
@@ -260,6 +263,7 @@ fun ChatScreen(
                     ChatMessageBubble(
                         message = msg,
                         isStreaming = msg.id == streamingMessageId,
+                        thinkingEnabled = settings.thinkingEffort != ThinkingEffort.OFF,
                         onImageClick = { viewerAttachment = it }
                     )
                 }
@@ -285,12 +289,12 @@ fun ChatScreen(
         ChatComposer(
             inputText = inputText,
             pendingAttachments = pendingAttachments,
+            thinkingEffort = settings.thinkingEffort,
+            webSearchEnabled = settings.webSearchEnabled,
             isListening = isListening,
             isStreaming = streamingMessageId != null,
             onInputChange = { inputText = it },
-            onPickImage = {
-                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            },
+            onOpenPlusMenu = { showComposerMenu = true },
             onRemoveAttachment = { att -> pendingAttachments = pendingAttachments.filterNot { it == att } },
             onMicClick = {
                 if (isListening) {
@@ -304,6 +308,23 @@ fun ChatScreen(
             onPrimaryAction = {
                 if (streamingMessageId != null) activeJob?.cancel() else sendCurrentMessage()
             }
+        )
+    }
+
+    if (showComposerMenu) {
+        ComposerMenuSheet(
+            thinkingEffort = settings.thinkingEffort,
+            webSearchEnabled = settings.webSearchEnabled,
+            onPickPhoto = {
+                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onSelectThinkingEffort = { effort ->
+                container.storage.updateSettings { it.copy(thinkingEffort = effort) }
+            },
+            onToggleWebSearch = { enabled ->
+                container.storage.updateSettings { it.copy(webSearchEnabled = enabled) }
+            },
+            onDismiss = { showComposerMenu = false }
         )
     }
 
