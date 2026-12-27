@@ -66,6 +66,12 @@ data class ModelCatalogItem(
 )
 
 @Serializable
+enum class SkillInvocationMode {
+    MODEL_AUTO,
+    SLASH_ONLY
+}
+
+@Serializable
 data class LityumSkill(
     val id: String,
     val name: String,
@@ -73,6 +79,7 @@ data class LityumSkill(
     val instructions: String,
     val enabled: Boolean = true,
     val isBuiltIn: Boolean = false,
+    val invocationMode: SkillInvocationMode = SkillInvocationMode.MODEL_AUTO,
     val updatedAt: Long = System.currentTimeMillis()
 )
 

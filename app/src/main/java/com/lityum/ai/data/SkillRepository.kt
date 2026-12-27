@@ -26,8 +26,16 @@ class SkillRepository(private val file: File) {
 
     fun enabledSkills(): List<LityumSkill> = synchronized(lock) { _skills.value.filter { it.enabled } }
 
+    fun autoModelSkills(): List<LityumSkill> = synchronized(lock) {
+        _skills.value.filter { it.enabled && it.invocationMode == SkillInvocationMode.MODEL_AUTO }
+    }
+
+    fun slashOnlySkills(): List<LityumSkill> = synchronized(lock) {
+        _skills.value.filter { it.enabled && it.invocationMode == SkillInvocationMode.SLASH_ONLY }
+    }
+
     fun find(idOrName: String): LityumSkill? = synchronized(lock) {
-        val raw = idOrName.trim()
+        val raw = idOrName.trim().removePrefix("/")
         if (raw.isEmpty()) return@synchronized null
         val slug = slugify(raw)
         val current = _skills.value
@@ -41,7 +49,8 @@ class SkillRepository(private val file: File) {
         name: String,
         description: String,
         instructions: String,
-        enabled: Boolean = true
+        enabled: Boolean = true,
+        invocationMode: SkillInvocationMode = SkillInvocationMode.MODEL_AUTO
     ): LityumSkill = synchronized(lock) {
         val cleanId = slugify(id.ifBlank { name })
         val cleanName = name.trim().take(MAX_NAME_LEN).ifBlank { cleanId }
@@ -57,6 +66,7 @@ class SkillRepository(private val file: File) {
             instructions = cleanInstructions,
             enabled = enabled,
             isBuiltIn = false,
+            invocationMode = invocationMode,
             updatedAt = System.currentTimeMillis()
         )
         if (idx >= 0) current[idx] = updated else current.add(updated)
@@ -170,6 +180,7 @@ class SkillRepository(private val file: File) {
                     """.trimIndent(),
                     enabled = true,
                     isBuiltIn = true,
+                    invocationMode = SkillInvocationMode.MODEL_AUTO,
                     updatedAt = now
                 ),
                 LityumSkill(
@@ -186,6 +197,7 @@ class SkillRepository(private val file: File) {
                     """.trimIndent(),
                     enabled = true,
                     isBuiltIn = true,
+                    invocationMode = SkillInvocationMode.MODEL_AUTO,
                     updatedAt = now
                 ),
                 LityumSkill(
@@ -201,6 +213,7 @@ class SkillRepository(private val file: File) {
                     """.trimIndent(),
                     enabled = true,
                     isBuiltIn = true,
+                    invocationMode = SkillInvocationMode.MODEL_AUTO,
                     updatedAt = now
                 )
             )

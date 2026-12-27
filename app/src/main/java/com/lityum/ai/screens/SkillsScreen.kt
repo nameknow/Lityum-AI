@@ -21,6 +21,8 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.lityum.ai.AppContainer
 import com.lityum.ai.components.ClaudeColors
 import com.lityum.ai.data.LityumSkill
+import com.lityum.ai.data.SkillInvocationMode
 
 @Composable
 fun SkillsScreen(
@@ -84,7 +87,7 @@ fun SkillsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Aktif beceriler yalnızca gerektiğinde yüklenir. Sohbette Lityum'dan yeni beceri oluşturmasını veya mevcut bir beceriyi güncellemesini de isteyebilirsin.",
+                        text = "Sohbette /komut yazarak herhangi bir aktif beceriyi anında tetikleyebilirsin. 'Sadece /Komut' modu, otomatik bağlamda sıfır token harcar.",
                         style = MaterialTheme.typography.bodySmall,
                         color = ClaudeColors.TextSecondary,
                         modifier = Modifier.padding(14.dp)
@@ -107,8 +110,8 @@ fun SkillsScreen(
         SkillEditorDialog(
             initial = null,
             onDismiss = { creatingNew = false },
-            onSave = { id, name, desc, instructions ->
-                container.skillRepository.upsert(id = id, name = name, description = desc, instructions = instructions, enabled = true)
+            onSave = { id, name, desc, instructions, mode ->
+                container.skillRepository.upsert(id, name, desc, instructions, enabled = true, invocationMode = mode)
                 creatingNew = false
             }
         )
@@ -118,14 +121,8 @@ fun SkillsScreen(
         SkillEditorDialog(
             initial = target,
             onDismiss = { editingSkill = null },
-            onSave = { _, name, desc, instructions ->
-                container.skillRepository.upsert(
-                    id = target.id,
-                    name = name,
-                    description = desc,
-                    instructions = instructions,
-                    enabled = target.enabled
-                )
+            onSave = { _, name, desc, instructions, mode ->
+                container.skillRepository.upsert(target.id, name, desc, instructions, target.enabled, mode)
                 editingSkill = null
             }
         )
@@ -139,6 +136,7 @@ private fun SkillCard(
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val isSlashOnly = skill.invocationMode == SkillInvocationMode.SLASH_ONLY
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = ClaudeColors.Surface,
@@ -157,17 +155,14 @@ private fun SkillCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (skill.isBuiltIn) ClaudeColors.SurfaceElevated else ClaudeColors.AccentSoft
-                        ) {
-                            Text(
-                                text = if (skill.isBuiltIn) "Yerleşik" else "Özel",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (skill.isBuiltIn) ClaudeColors.TextSecondary else ClaudeColors.AccentText,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        SkillBadge(
+                            label = if (skill.isBuiltIn) "Yerleşik" else "Özel",
+                            accent = !skill.isBuiltIn
+                        )
+                        SkillBadge(
+                            label = if (isSlashOnly) "/${skill.id}" else "Otomatik",
+                            accent = isSlashOnly
+                        )
                     }
                     Text(
                         text = skill.description,
@@ -195,7 +190,7 @@ private fun SkillCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Kimlik: ${skill.id} · ${skill.instructions.length} karakter",
+                    text = "Komut: /${skill.id} · ${skill.instructions.length} karakter",
                     style = MaterialTheme.typography.labelSmall,
                     color = ClaudeColors.TextMuted
                 )
@@ -208,19 +203,40 @@ private fun SkillCard(
 }
 
 @Composable
+private fun SkillBadge(label: String, accent: Boolean) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = if (accent) ClaudeColors.AccentSoft else ClaudeColors.SurfaceElevated
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (accent) ClaudeColors.AccentText else ClaudeColors.TextSecondary,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}
+
+@Composable
 private fun SkillEditorDialog(
     initial: LityumSkill?,
     onDismiss: () -> Unit,
-    onSave: (id: String, name: String, description: String, instructions: String) -> Unit
+    onSave: (id: String, name: String, description: String, instructions: String, mode: SkillInvocationMode) -> Unit
 ) {
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var desc by remember { mutableStateOf(initial?.description.orEmpty()) }
     var instructions by remember { mutableStateOf(initial?.instructions.orEmpty()) }
+    var mode by remember { mutableStateOf(initial?.invocationMode ?: SkillInvocationMode.MODEL_AUTO) }
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = ClaudeColors.Accent,
         unfocusedBorderColor = ClaudeColors.BorderSubtle,
         focusedTextColor = ClaudeColors.TextPrimary,
         unfocusedTextColor = ClaudeColors.TextPrimary
+    )
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = ClaudeColors.AccentSoft,
+        selectedLabelColor = ClaudeColors.AccentText,
+        labelColor = ClaudeColors.TextSecondary
     )
 
     AlertDialog(
@@ -246,6 +262,20 @@ private fun SkillEditorDialog(
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = mode == SkillInvocationMode.MODEL_AUTO,
+                        onClick = { mode = SkillInvocationMode.MODEL_AUTO },
+                        label = { Text("Model Otomatik") },
+                        colors = chipColors
+                    )
+                    FilterChip(
+                        selected = mode == SkillInvocationMode.SLASH_ONLY,
+                        onClick = { mode = SkillInvocationMode.SLASH_ONLY },
+                        label = { Text("Sadece /Komut") },
+                        colors = chipColors
+                    )
+                }
                 OutlinedTextField(
                     value = instructions,
                     onValueChange = { instructions = it },
@@ -259,7 +289,7 @@ private fun SkillEditorDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(initial?.id ?: name, name, desc, instructions) },
+                onClick = { onSave(initial?.id ?: name, name, desc, instructions, mode) },
                 enabled = name.isNotBlank() && desc.isNotBlank() && instructions.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = ClaudeColors.Accent, contentColor = Color(0xFF1A110D))
             ) {

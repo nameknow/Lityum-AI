@@ -1,6 +1,7 @@
 package com.lityum.ai.tools.skills
 
 import com.lityum.ai.data.LityumSkill
+import com.lityum.ai.data.SkillInvocationMode
 import com.lityum.ai.data.SkillRepository
 import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.ToolExecutionResult
@@ -31,7 +32,8 @@ Parameters (JSON):
 - name (string): Display name (max 60 chars). Required for create; optional for update.
 - description (string): 1-line summary (max 180 chars). Required for create; optional for update.
 - instructions (string): Full markdown/text guidance (max 4000 chars). Required for create; optional for update.
-- enabled (boolean): Optional for create (default true) and update; required for toggle."""
+- enabled (boolean): Optional for create (default true) and update; required for toggle.
+- invocation_mode (string): Optional "MODEL_AUTO" (model may auto-load + user can invoke via /id) or "SLASH_ONLY" (user triggers explicitly via /id only, zero prompt token cost)."""
 
     override suspend fun execute(argumentsJson: String): ToolExecutionResult {
         val obj = runCatching { json.parseToJsonElement(argumentsJson).jsonObject }.getOrNull()
@@ -42,6 +44,12 @@ Parameters (JSON):
             return error("action parametresi gerekli (list, read, create, update, toggle, delete).")
         }
 
+        val modeRaw = obj["invocation_mode"]?.jsonPrimitive?.contentOrNull
+        val parsedMode = parseMode(modeRaw)
+        if (modeRaw != null && parsedMode == null) {
+            return error("Geçersiz invocation_mode: '$modeRaw'. Kullanılabilir: MODEL_AUTO, SLASH_ONLY.")
+        }
+
         return when (action) {
             "list" -> handleList()
             "read" -> handleRead(obj["id"]?.jsonPrimitive?.contentOrNull, obj["name"]?.jsonPrimitive?.contentOrNull)
@@ -50,14 +58,16 @@ Parameters (JSON):
                 name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 description = obj["description"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 instructions = obj["instructions"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                enabled = obj["enabled"]?.jsonPrimitive?.booleanOrNull ?: true
+                enabled = obj["enabled"]?.jsonPrimitive?.booleanOrNull ?: true,
+                invocationMode = parsedMode ?: SkillInvocationMode.MODEL_AUTO
             )
             "update" -> handleUpdate(
                 id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 name = obj["name"]?.jsonPrimitive?.contentOrNull,
                 description = obj["description"]?.jsonPrimitive?.contentOrNull,
                 instructions = obj["instructions"]?.jsonPrimitive?.contentOrNull,
-                enabled = obj["enabled"]?.jsonPrimitive?.booleanOrNull
+                enabled = obj["enabled"]?.jsonPrimitive?.booleanOrNull,
+                invocationMode = parsedMode
             )
             "toggle" -> handleToggle(
                 id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
@@ -65,6 +75,15 @@ Parameters (JSON):
             )
             "delete" -> handleDelete(obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty())
             else -> error("Bilinmeyen action: '$action'. Kullanılabilir: list, read, create, update, toggle, delete.")
+        }
+    }
+
+    private fun parseMode(raw: String?): SkillInvocationMode? {
+        if (raw.isNullOrBlank()) return null
+        return when (raw.trim().uppercase()) {
+            "MODEL_AUTO", "AUTO" -> SkillInvocationMode.MODEL_AUTO
+            "SLASH_ONLY", "SLASH", "MANUAL" -> SkillInvocationMode.SLASH_ONLY
+            else -> null
         }
     }
 
@@ -76,7 +95,8 @@ Parameters (JSON):
             skills.forEach { s ->
                 val state = if (s.enabled) "aktif" else "kapalı"
                 val kind = if (s.isBuiltIn) "yerleşik" else "özel"
-                appendLine("- ${s.id} | ${s.name} [$state, $kind]: ${s.description}")
+                val mode = if (s.invocationMode == SkillInvocationMode.SLASH_ONLY) "sadece /${s.id}" else "otomatik + /${s.id}"
+                appendLine("- /${s.id} | ${s.name} [$state, $kind, $mode]: ${s.description}")
             }
         }.trimEnd()
         return ok(text)
@@ -95,7 +115,8 @@ Parameters (JSON):
         name: String,
         description: String,
         instructions: String,
-        enabled: Boolean
+        enabled: Boolean,
+        invocationMode: SkillInvocationMode
     ): ToolExecutionResult {
         if (name.isBlank() || description.isBlank() || instructions.isBlank()) {
             return error("create için name, description ve instructions alanları zorunludur.")
@@ -104,8 +125,8 @@ Parameters (JSON):
         if (skillRepository.find(cleanId) != null) {
             return error("'$cleanId' kimliğine sahip bir beceri zaten var. Güncellemek için action='update' kullan.")
         }
-        val created = skillRepository.upsert(cleanId, name, description, instructions, enabled)
-        return ok("Beceri oluşturuldu: ${created.id} (${created.name}).")
+        val created = skillRepository.upsert(cleanId, name, description, instructions, enabled, invocationMode)
+        return ok("Beceri oluşturuldu: /${created.id} (${created.name}, ${created.invocationMode.name}).")
     }
 
     private fun handleUpdate(
@@ -113,7 +134,8 @@ Parameters (JSON):
         name: String?,
         description: String?,
         instructions: String?,
-        enabled: Boolean?
+        enabled: Boolean?,
+        invocationMode: SkillInvocationMode?
     ): ToolExecutionResult {
         if (id.isBlank()) return error("update için id parametresi gerekli.")
         val existing = skillRepository.find(id)
@@ -123,9 +145,10 @@ Parameters (JSON):
             name = name ?: existing.name,
             description = description ?: existing.description,
             instructions = instructions ?: existing.instructions,
-            enabled = enabled ?: existing.enabled
+            enabled = enabled ?: existing.enabled,
+            invocationMode = invocationMode ?: existing.invocationMode
         )
-        return ok("Beceri güncellendi: ${updated.id} (${updated.name}, ${if (updated.enabled) "aktif" else "kapalı"}).")
+        return ok("Beceri güncellendi: /${updated.id} (${updated.name}, ${if (updated.enabled) "aktif" else "kapalı"}, ${updated.invocationMode.name}).")
     }
 
     private fun handleToggle(id: String, enabled: Boolean?): ToolExecutionResult {
@@ -134,7 +157,7 @@ Parameters (JSON):
         }
         val updated = skillRepository.setEnabled(id, enabled)
             ?: return error("'$id' kimliğine sahip beceri bulunamadı.")
-        return ok("Beceri durumu güncellendi: ${updated.id} -> ${if (updated.enabled) "aktif" else "kapalı"}.")
+        return ok("Beceri durumu güncellendi: /${updated.id} -> ${if (updated.enabled) "aktif" else "kapalı"}.")
     }
 
     private fun handleDelete(id: String): ToolExecutionResult {
@@ -148,8 +171,8 @@ Parameters (JSON):
     }
 
     private fun formatSkillDetail(skill: LityumSkill): String = buildString {
-        appendLine("Skill: ${skill.name} (${skill.id})")
-        appendLine("Status: ${if (skill.enabled) "enabled" else "disabled"} | Type: ${if (skill.isBuiltIn) "built-in" else "custom"}")
+        appendLine("Skill: ${skill.name} (/${skill.id})")
+        appendLine("Status: ${if (skill.enabled) "enabled" else "disabled"} | Type: ${if (skill.isBuiltIn) "built-in" else "custom"} | Mode: ${skill.invocationMode.name}")
         appendLine("Description: ${skill.description}")
         appendLine("Instructions:")
         append(skill.instructions)
