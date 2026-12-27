@@ -69,10 +69,7 @@ object DocumentExtractor {
         val safeExt = ext.filter { it.isLetterOrDigit() }.take(10).ifBlank { "bin" }
         val target = File(docsDir, "doc_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.$safeExt")
 
-        if (!copyWithSizeGuard(context, uri, target)) {
-            target.delete()
-            return null
-        }
+        if (!copyWithSizeGuard(context, uri, target)) { target.delete(); return null }
 
         val isPdf = resolvedMime.equals("application/pdf", true) || ext == "pdf"
         if (isPdf) {
@@ -86,11 +83,8 @@ object DocumentExtractor {
                 )
             }
             val previewPath = renderPdfFirstPage(target, docsDir)
-            val fallbackNote = if (previewPath != null) {
-                "[Not: Bu PDF taranmış veya metin katmanı zayıf görünüyor; ilk sayfa görsel olarak eklendi.]"
-            } else {
-                "[Not: Bu PDF içinden okunabilir metin çıkarılamadı (taranmış veya şifreli olabilir).]"
-            }
+            val fallbackNote = if (previewPath != null) "[Not: Bu PDF taranmış veya metin katmanı zayıf görünüyor; ilk sayfa görsel olarak eklendi.]"
+            else "[Not: Bu PDF içinden okunabilir metin çıkarılamadı (taranmış veya şifreli olabilir).]"
             val combined = if (rawText.isNotEmpty()) "$rawText\n\n$fallbackNote" else fallbackNote
             return ExtractedDocument(
                 savedPath = target.absolutePath,
@@ -121,7 +115,8 @@ object DocumentExtractor {
         return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "belge"
     }
 
-    private fun copyWithSizeGuard(context: Context, uri: Uri, target: File): Boolean = runCatching {
+    private fun copyWithSizeGuard(context: Context, uri: Uri, target: File): Boolean {
+        return try {
         context.contentResolver.openInputStream(uri)?.use { input ->
             target.outputStream().use { output ->
                 val buf = ByteArray(16 * 1024)
@@ -130,13 +125,14 @@ object DocumentExtractor {
                     val n = input.read(buf)
                     if (n <= 0) break
                     total += n
-                    if (total > MAX_FILE_BYTES) return@runCatching false
+                    if (total > MAX_FILE_BYTES) return false
                     output.write(buf, 0, n)
                 }
                 total > 0L
             }
         } ?: false
-    }.getOrDefault(false)
+    } catch (_: Exception) { false }
+    }
 
     private fun readUtf8Limited(file: File, maxChars: Int): String =
         file.bufferedReader(Charsets.UTF_8).use { reader ->
@@ -210,19 +206,21 @@ object DocumentExtractor {
         return out.toString().replace(Regex("[ \\t]+"), " ").replace(Regex("\n{3,}"), "\n\n").trim()
     }
 
-    private fun inflateSafe(data: ByteArray, maxBytes: Int): ByteArray? = runCatching {
+    private fun inflateSafe(data: ByteArray, maxBytes: Int): ByteArray? {
+        return try {
         InflaterInputStream(ByteArrayInputStream(data)).use { zis ->
             val baos = ByteArrayOutputStream()
             val buf = ByteArray(8192)
             while (true) {
                 val n = zis.read(buf)
                 if (n <= 0) break
-                if (baos.size() + n > maxBytes) return@runCatching null
+                if (baos.size() + n > maxBytes) return null
                 baos.write(buf, 0, n)
             }
             baos.toByteArray()
         }
-    }.getOrNull()
+    } catch (_: Exception) { null }
+    }
 
     private fun appendPdfOperators(stream: String, out: StringBuilder) {
         var i = 0
@@ -294,7 +292,7 @@ object DocumentExtractor {
                         var oct = ""
                         var k = i + 1
                         while (k < s.length && k < i + 4 && s[k] in '0'..'7') { oct += s[k]; k++ }
-                        sb.append(oct.toInt(8).toChar())
+                        sb.append(Char(oct.toInt(8)))
                         i = k
                     }
                     else -> { sb.append(esc); i += 2 }
@@ -323,11 +321,12 @@ object DocumentExtractor {
         }
     }
 
-    private fun renderPdfFirstPage(pdfFile: File, outDir: File): String? = runCatching {
+    private fun renderPdfFirstPage(pdfFile: File, outDir: File): String? {
+        return try {
         ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
             val renderer = PdfRenderer(pfd)
             try {
-                if (renderer.pageCount <= 0) return@runCatching null
+                if (renderer.pageCount <= 0) return null
                 val page = renderer.openPage(0)
                 try {
                     val scale = (MAX_PREVIEW_WIDTH.toFloat() / page.width.coerceAtLeast(1)).coerceAtMost(2f)
@@ -335,7 +334,7 @@ object DocumentExtractor {
                     val h = (page.height * scale).toInt().coerceAtLeast(1)
                     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                     bmp.eraseColor(Color.WHITE)
-                    page.render(bmp, null, null, PdfRenderer.RENDER_MODE_FOR_DISPLAY)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     val outFile = File(outDir, "${pdfFile.nameWithoutExtension}_p1.jpg")
                     outFile.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
                     bmp.recycle()
@@ -343,5 +342,6 @@ object DocumentExtractor {
                 } finally { page.close() }
             } finally { renderer.close() }
         }
-    }.getOrNull()
+    } catch (_: Exception) { null }
+    }
 }
