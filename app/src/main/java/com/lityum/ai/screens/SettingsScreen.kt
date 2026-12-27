@@ -16,15 +16,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -43,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -51,6 +55,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lityum.ai.AppContainer
 import com.lityum.ai.components.ClaudeColors
 import com.lityum.ai.components.UsageStatsCard
+import com.lityum.ai.data.MemoryItem
 
 @Composable
 fun SettingsScreen(
@@ -62,6 +67,7 @@ fun SettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val settings by container.storage.settings.collectAsState()
     val conversations by container.chatRepository.conversations.collectAsState()
+    val activeMemories by container.memoryDatabase.activeMemories.collectAsState()
 
     var hasMic by remember { mutableStateOf(checkPerm(context, Manifest.permission.RECORD_AUDIO)) }
     var memoryDraft by remember(settings.customMemory) { mutableStateOf(settings.customMemory) }
@@ -137,6 +143,85 @@ fun SettingsScreen(
                 ) {
                     Text("Hafızayı Kaydet", fontWeight = FontWeight.SemiBold)
                 }
+            }
+
+            item {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = ClaudeColors.BorderSubtle)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Yapılandırılmış Hafıza (L0/L1/L2)", style = MaterialTheme.typography.titleMedium, color = ClaudeColors.TextPrimary)
+                    Text("${activeMemories.size} kayıt", style = MaterialTheme.typography.labelSmall, color = ClaudeColors.TextMuted)
+                }
+                Text(
+                    text = "Sohbetlerden öğrenilen kalıcı bilgiler SQLite FTS5 ile indekslenir. Yalnızca L0 özeti bağlama eklenir.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ClaudeColors.TextSecondary
+                )
+            }
+
+            if (activeMemories.isEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ClaudeColors.Surface,
+                        border = BorderStroke(1.dp, ClaudeColors.BorderSubtle),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Henüz yapılandırılmış hafıza kaydı yok. Sohbette Lityum'dan bir tercihi veya bilgiyi hatırlamasını isteyebilirsin.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ClaudeColors.TextMuted,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+            } else {
+                items(activeMemories, key = { it.id }) { memory ->
+                    MemoryItemRow(
+                        item = memory,
+                        onDelete = { container.memoryDatabase.deleteMemory(memory.id) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemoryItemRow(item: MemoryItem, onDelete: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = ClaudeColors.Surface,
+        border = BorderStroke(1.dp, ClaudeColors.BorderSubtle),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Surface(shape = RoundedCornerShape(6.dp), color = ClaudeColors.AccentSoft) {
+                    Text(
+                        text = item.topicKey,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClaudeColors.AccentText,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+                Text(
+                    text = item.l0Summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ClaudeColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Default.DeleteOutline, contentDescription = "Hafızayı sil", tint = ClaudeColors.TextMuted, modifier = Modifier.size(18.dp))
             }
         }
     }

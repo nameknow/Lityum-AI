@@ -6,7 +6,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
 class ChatRepository(
-    private val storage: AppStorage
+    private val storage: AppStorage,
+    private val memoryDatabase: MemoryDatabase? = null
 ) {
     private val lock = Any()
     private val _conversations = MutableStateFlow(loadInitialConversations())
@@ -14,6 +15,10 @@ class ChatRepository(
 
     private val _activeConversationId = MutableStateFlow(resolveInitialActiveId(_conversations.value))
     val activeConversationId: StateFlow<String> = _activeConversationId.asStateFlow()
+
+    init {
+        runCatching { memoryDatabase?.syncConversationsIfEmpty(_conversations.value) }
+    }
 
     private fun loadInitialConversations(): List<Conversation> {
         val existing = storage.loadConversations()
@@ -70,6 +75,7 @@ class ChatRepository(
                 }
                 persist(remaining, nextActive)
             }
+            runCatching { memoryDatabase?.deleteConversationIndex(id) }
         }
     }
 
@@ -82,6 +88,7 @@ class ChatRepository(
     fun appendMessage(conversationId: String, message: ChatMessage) {
         synchronized(lock) {
             val now = System.currentTimeMillis()
+            var targetTitle = DEFAULT_TITLE
             val updated = _conversations.value.map { convo ->
                 if (convo.id != conversationId) {
                     convo
@@ -94,6 +101,7 @@ class ChatRepository(
                     } else {
                         convo.title
                     }
+                    targetTitle = newTitle
                     convo.copy(
                         title = newTitle,
                         messages = convo.messages + message,
@@ -102,6 +110,15 @@ class ChatRepository(
                 }
             }.sortedByDescending { it.updatedAtMs }
             persist(updated, _activeConversationId.value)
+            if (!message.isError && message.text.isNotBlank()) {
+                runCatching {
+                    memoryDatabase?.indexMessage(
+                        conversationId = conversationId,
+                        conversationTitle = targetTitle,
+                        message = message
+                    )
+                }
+            }
         }
     }
 
@@ -112,13 +129,16 @@ class ChatRepository(
         transform: (ChatMessage) -> ChatMessage
     ) {
         synchronized(lock) {
+            var updatedMsg: ChatMessage? = null
+            var convoTitle = DEFAULT_TITLE
             val updated = _conversations.value.map { convo ->
                 if (convo.id != conversationId) {
                     convo
                 } else {
+                    convoTitle = convo.title
                     convo.copy(
                         messages = convo.messages.map { msg ->
-                            if (msg.id == messageId) transform(msg) else msg
+                            if (msg.id == messageId) transform(msg).also { updatedMsg = it } else msg
                         },
                         updatedAtMs = System.currentTimeMillis()
                     )
@@ -127,6 +147,16 @@ class ChatRepository(
             _conversations.value = updated
             if (persistToDisk) {
                 storage.saveConversations(updated)
+                val finalMsg = updatedMsg
+                if (finalMsg != null && !finalMsg.isError && finalMsg.text.isNotBlank()) {
+                    runCatching {
+                        memoryDatabase?.indexMessage(
+                            conversationId = conversationId,
+                            conversationTitle = convoTitle,
+                            message = finalMsg
+                        )
+                    }
+                }
             }
         }
     }
