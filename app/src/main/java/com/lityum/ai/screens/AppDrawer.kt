@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Settings
@@ -44,6 +45,7 @@ import com.lityum.ai.data.Conversation
 
 enum class AppSection(val label: String, val icon: ImageVector) {
     CHAT("Sohbet", Icons.AutoMirrored.Filled.Chat),
+    SKILLS("Beceriler", Icons.Default.AutoAwesome),
     MODELS("Modeller", Icons.AutoMirrored.Filled.ViewList),
     API("API", Icons.Default.Key),
     SETTINGS("Ayarlar", Icons.Default.Settings)
@@ -92,25 +94,14 @@ fun AppDrawerContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Yeni sohbet",
-                            tint = ClaudeColors.AccentText,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Yeni",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = ClaudeColors.AccentText
-                        )
+                        Icon(Icons.Default.Add, contentDescription = "Yeni sohbet", tint = ClaudeColors.AccentText, modifier = Modifier.size(16.dp))
+                        Text("Yeni", style = MaterialTheme.typography.labelLarge, color = ClaudeColors.AccentText)
                     }
                 }
             }
 
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 AppSection.entries.forEach { section ->
@@ -118,14 +109,10 @@ fun AppDrawerContent(
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = if (isSelected) ClaudeColors.SurfaceElevated else Color.Transparent,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelectSection(section) }
+                        modifier = Modifier.fillMaxWidth().clickable { onSelectSection(section) }
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -147,34 +134,19 @@ fun AppDrawerContent(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider(
-                color = ClaudeColors.BorderSubtle,
-                modifier = Modifier.padding(horizontal = 14.dp)
-            )
+            HorizontalDivider(color = ClaudeColors.BorderSubtle, modifier = Modifier.padding(horizontal = 14.dp))
 
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "Sohbetler",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ClaudeColors.TextMuted
-                )
-                Text(
-                    text = "${conversations.size}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ClaudeColors.TextMuted
-                )
+                Text("Sohbetler", style = MaterialTheme.typography.labelMedium, color = ClaudeColors.TextMuted)
+                Text("${conversations.size}", style = MaterialTheme.typography.labelSmall, color = ClaudeColors.TextMuted)
             }
 
             LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
@@ -183,14 +155,10 @@ fun AppDrawerContent(
                     Surface(
                         shape = RoundedCornerShape(11.dp),
                         color = if (isActive) ClaudeColors.SurfaceElevated else Color.Transparent,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelectConversation(convo.id) }
+                        modifier = Modifier.fillMaxWidth().clickable { onSelectConversation(convo.id) }
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
@@ -201,16 +169,8 @@ fun AppDrawerContent(
                                 color = if (isActive) ClaudeColors.TextPrimary else ClaudeColors.TextSecondary,
                                 modifier = Modifier.weight(1f)
                             )
-                            IconButton(
-                                onClick = { onDeleteConversation(convo.id) },
-                                modifier = Modifier.size(30.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "Sil",
-                                    tint = ClaudeColors.TextMuted,
-                                    modifier = Modifier.size(17.dp)
-                                )
+                            IconButton(onClick = { onDeleteConversation(convo.id) }, modifier = Modifier.size(30.dp)) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = "Sil", tint = ClaudeColors.TextMuted, modifier = Modifier.size(17.dp))
                             }
                         }
                     }

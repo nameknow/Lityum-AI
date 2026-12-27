@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -33,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -44,6 +46,7 @@ fun ComposerMenuSheet(
     thinkingEffort: ThinkingEffort,
     webSearchEnabled: Boolean,
     onPickPhoto: () -> Unit,
+    onPickDocument: () -> Unit,
     onSelectThinkingEffort: (ThinkingEffort) -> Unit,
     onToggleWebSearch: (Boolean) -> Unit,
     onDismiss: () -> Unit
@@ -56,9 +59,7 @@ fun ComposerMenuSheet(
         containerColor = ClaudeColors.Background,
         contentColor = ClaudeColors.TextPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(color = ClaudeColors.BorderSubtle)
-        }
+        dragHandle = { BottomSheetDefaults.DragHandle(color = ClaudeColors.BorderSubtle) }
     ) {
         Column(
             modifier = Modifier
@@ -73,11 +74,7 @@ fun ComposerMenuSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Kapat",
-                        tint = ClaudeColors.TextPrimary
-                    )
+                    Icon(Icons.Default.Close, contentDescription = "Kapat", tint = ClaudeColors.TextPrimary)
                 }
                 Text(
                     text = "Sohbete ekle",
@@ -90,69 +87,35 @@ fun ComposerMenuSheet(
                 Spacer(modifier = Modifier.size(48.dp))
             }
 
-            // Media upload tile modeled on Claude's bottom sheet
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = ClaudeColors.Surface,
-                border = BorderStroke(1.dp, ClaudeColors.BorderSubtle),
-                onClick = {
-                    onDismiss()
-                    onPickPhoto()
-                },
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = ClaudeColors.SurfaceElevated,
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.PhotoLibrary,
-                                contentDescription = "Fotoğraflar",
-                                tint = ClaudeColors.TextPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Fotoğraflar",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            color = ClaudeColors.TextPrimary
-                        )
-                        Text(
-                            text = "Galeriden görsel ekle",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ClaudeColors.TextSecondary
-                        )
-                    }
-                }
+                UploadTile(
+                    icon = Icons.Default.PhotoLibrary,
+                    title = "Fotoğraflar",
+                    subtitle = "Görsel ekle",
+                    onClick = { onDismiss(); onPickPhoto() },
+                    modifier = Modifier.weight(1f)
+                )
+                UploadTile(
+                    icon = Icons.Outlined.Description,
+                    title = "Dosya",
+                    subtitle = "PDF, TXT, kod",
+                    onClick = { onDismiss(); onPickDocument() },
+                    modifier = Modifier.weight(1f)
+                )
             }
 
-            // Thinking Effort selector card
             val thinkingActive = thinkingEffort != ThinkingEffort.OFF
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = ClaudeColors.Surface,
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (thinkingActive) ClaudeColors.Accent.copy(alpha = 0.45f) else ClaudeColors.BorderSubtle
-                ),
+                border = BorderStroke(1.dp, if (thinkingActive) ClaudeColors.Accent.copy(alpha = 0.45f) else ClaudeColors.BorderSubtle),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
@@ -175,12 +138,7 @@ fun ComposerMenuSheet(
                             }
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Düşünme eforu",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium,
-                                color = ClaudeColors.TextPrimary
-                            )
+                            Text("Düşünme eforu", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = ClaudeColors.TextPrimary)
                             Text(
                                 text = thinkingEffort.description,
                                 style = MaterialTheme.typography.bodySmall,
@@ -189,10 +147,7 @@ fun ComposerMenuSheet(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ThinkingEffort.entries.forEach { effort ->
                             val selected = effort == thinkingEffort
                             val isAccent = selected && effort != ThinkingEffort.OFF
@@ -204,17 +159,15 @@ fun ComposerMenuSheet(
                                     else -> ClaudeColors.SurfaceElevated
                                 },
                                 border = BorderStroke(
-                                    width = 1.dp,
-                                    color = when {
+                                    1.dp,
+                                    when {
                                         isAccent -> ClaudeColors.Accent
                                         selected -> ClaudeColors.TextSecondary.copy(alpha = 0.5f)
                                         else -> ClaudeColors.BorderSubtle
                                     }
                                 ),
                                 onClick = { onSelectThinkingEffort(effort) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(38.dp)
+                                modifier = Modifier.weight(1f).height(38.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
@@ -235,7 +188,6 @@ fun ComposerMenuSheet(
                 }
             }
 
-            // Web Search toggle row modeled on Claude's bottom row
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = ClaudeColors.Surface,
@@ -244,11 +196,9 @@ fun ComposerMenuSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Surface(
                         shape = CircleShape,
@@ -265,14 +215,9 @@ fun ComposerMenuSheet(
                         }
                     }
                     Column(modifier = Modifier.weight(1f)) {
+                        Text("Web araması", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = ClaudeColors.TextPrimary)
                         Text(
-                            text = "Web araması",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            color = ClaudeColors.TextPrimary
-                        )
-                        Text(
-                            text = if (webSearchEnabled) "Güncel bilgiler için açık" else "Kapalı",
+                            text = if (webSearchEnabled) "Gerektiğinde canlı bilgi arayabilir" else "Kapalı",
                             style = MaterialTheme.typography.bodySmall,
                             color = ClaudeColors.TextSecondary
                         )
@@ -284,12 +229,43 @@ fun ComposerMenuSheet(
                             checkedThumbColor = Color(0xFF1A110D),
                             checkedTrackColor = ClaudeColors.Accent,
                             uncheckedThumbColor = ClaudeColors.TextSecondary,
-                            uncheckedTrackColor = ClaudeColors.SurfaceActive,
+                            uncheckedTrackColor = ClaudeColors.SurfaceElevated,
                             uncheckedBorderColor = ClaudeColors.BorderSubtle
                         )
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun UploadTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = ClaudeColors.Surface,
+        border = BorderStroke(1.dp, ClaudeColors.BorderSubtle),
+        onClick = onClick,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(shape = CircleShape, color = ClaudeColors.SurfaceElevated, modifier = Modifier.size(42.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = title, tint = ClaudeColors.TextPrimary, modifier = Modifier.size(20.dp))
+                }
+            }
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = ClaudeColors.TextPrimary, maxLines = 1)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = ClaudeColors.TextSecondary, maxLines = 1)
         }
     }
 }

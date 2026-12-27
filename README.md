@@ -1,17 +1,15 @@
 # Lityum AI
 
-Zero-cost BYOK Android AI assistant built with a clean single-module Kotlin + Jetpack Compose architecture.
+Android üzerinde çalışan, kendi API anahtarını getirdiğin (BYOK) çoklu sağlayıcılı kişisel yapay zekâ asistanı.
 
-## Core Features
+## Öne Çıkan Özellikler
+- **7 API Sağlayıcısı:** Gemini, Anthropic, DeepSeek, OpenAI, Groq, OpenRouter ve Hugging Face (Android Keystore + AES-256-GCM şifreli anahtar kasası).
+- **Lityum Skills (Beceri Sistemi):** Yerleşik ve özel beceriler; sol menüdeki **Beceriler** ekranından yönetilebilir veya sohbet içinde yapay zekâdan yeni beceri oluşturması/düzenlemesi istenebilir.
+- **Belge & Görsel Desteği:** Galeriden görsel ekleme, AI görsel üretimi ve `+` menüsünden **PDF, TXT, Markdown ve kod dosyası** yükleme (taranmış PDF'lerde otomatik ilk sayfa görsel önizleme desteği).
+- **Akıllı Web Araması & Kaynak Çipleri:** Gerektiğinde 1–3 odaklı sorguyla canlı web araması, tıklanabilir kaynak çipleri ve SSRF/yerel ağ güvenlik kalkanı (`WebUrlGuard`).
+- **Güvenli Telefon Kontrolü & Gemini Köprüsü:** Erişilebilirlik Servisi üzerinden ekran okuma/otomasyon, bankacılık/şifre yöneticisi uygulamaları için hassas uygulama kalkanı (`PhoneActionGuard`) ve uygulama içi onay kartıyla Gemini görev aktarımı.
+- **Maliyet & Token Takibi:** Her yanıt altında model, token ve tahmini USD maliyeti; Ayarlar ekranında Bugün / Bu Ay / Toplam BYOK harcama özeti.
 
-- **7 API Providers:** Gemini, Anthropic, DeepSeek, OpenAI, OpenRouter, Groq, Hugging Face (encrypted via Android Keystore AES-256-GCM).
-- **Models Info Catalog:** Verified December 2026 per-1M-token input/output pricing table for Gemini, Anthropic, DeepSeek, OpenAI, and Groq (Hugging Face and OpenRouter intentionally hidden from the info table).
-- **Brand Icons:** Vector brand badges shown immediately to the left of every model name.
-- **Prompt Caching + 2-Layer Lazy Tool Loading:** Static system prompt prefix stays identical for automatic 75-90% cache discounts; tool manuals load only when invoked.
-- **Built-in Tools:** AI-driven `web_search`, `generate_image` (using a dedicated Image API/Model ID), `phone_control` (token-pruned XML + delta + vision fallback), and `gemini_bridge` (prompt-engineered handoff to the Gemini app + MCPs).
-- **Voice Wake Word & Floating Overlay:** Offline `"Lityum"` / `"Aether"` wake word launching a Gemini-style bottom Compose floating overlay.
-- **Zero-Wrapper GitHub Actions CI:** Automatic cloud APK builds + 1-tap GitHub Release `.apk` downloads (workflow template in `docs/build-apk.yml`, copy to `.github/workflows/build-apk.yml`).
-
-## Completing with Antigravity
-
-Open this repository in Antigravity, ensure `AGENTS.md` is respected, and run the prompt inside `ANTIGRAVITY_PROMPT.md` using **`orkestra (neon)`** (recommended) or **`gemini 4 neon (hard)` + `/swarm`**.
+## Mimari & Derleme
+- Tek `:app` Gradle modülü, `Kotlin + Jetpack Compose` (`compileSdk = 37`, `minSdk = 26`, Gradle `9.6.0`, AGP `9.5.3`).
+- GitHub Actions her push'ta Debug APK üretir; `gradle testDebugUnitTest assembleDebug --no-daemon` ile birim testleri ve APK birlikte doğrulanabilir.

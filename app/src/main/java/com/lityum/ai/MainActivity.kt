@@ -27,6 +27,7 @@ import com.lityum.ai.screens.AppSection
 import com.lityum.ai.screens.ChatScreen
 import com.lityum.ai.screens.ModelsScreen
 import com.lityum.ai.screens.SettingsScreen
+import com.lityum.ai.screens.SkillsScreen
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -121,6 +122,7 @@ private fun LityumRootApp(
                     onOpenDrawer = openDrawer,
                     onGoToApiTab = { onSelectSection(AppSection.API) }
                 )
+                AppSection.SKILLS -> SkillsScreen(container = container, onOpenDrawer = openDrawer)
                 AppSection.MODELS -> ModelsScreen(onOpenDrawer = openDrawer)
                 AppSection.API -> ApiScreen(container = container, onOpenDrawer = openDrawer)
                 AppSection.SETTINGS -> SettingsScreen(container = container, onOpenDrawer = openDrawer)

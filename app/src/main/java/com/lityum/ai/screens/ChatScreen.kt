@@ -36,7 +36,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.lityum.ai.AppContainer
-import com.lityum.ai.ai.AgentEvent
 import com.lityum.ai.components.ClaudeColors
 import com.lityum.ai.components.ComposerMenuSheet
 import com.lityum.ai.components.ImageViewerDialog
@@ -45,11 +44,13 @@ import com.lityum.ai.components.SpeechInputHelper
 import com.lityum.ai.data.ApiProfile
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.ChatMessage
+import com.lityum.ai.data.DocumentExtractor
 import com.lityum.ai.data.MessageRole
 import com.lityum.ai.data.ThinkingEffort
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 @Composable
@@ -109,6 +110,39 @@ fun ChatScreen(
             else Toast.makeText(context, "Görsel eklenemedi.", Toast.LENGTH_SHORT).show()
         }
     }
+    val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val extracted = withContext(Dispatchers.IO) { DocumentExtractor.extract(context, uri) }
+                if (extracted == null) {
+                    Toast.makeText(context, "Dosya eklenemedi (maks. 15 MB).", Toast.LENGTH_SHORT).show()
+                } else {
+                    val additions = buildList {
+                        add(
+                            ChatAttachment(
+                                localPath = extracted.savedPath,
+                                mimeType = extracted.mimeType,
+                                isAiGenerated = false,
+                                displayName = extracted.displayName,
+                                extractedText = extracted.extractedText
+                            )
+                        )
+                        extracted.fallbackPreviewImagePath?.let { previewPath ->
+                            add(
+                                ChatAttachment(
+                                    localPath = previewPath,
+                                    mimeType = "image/jpeg",
+                                    isAiGenerated = false,
+                                    displayName = "${extracted.displayName} (Sayfa 1)"
+                                )
+                            )
+                        }
+                    }
+                    pendingAttachments = pendingAttachments + additions
+                }
+            }
+        }
+    }
 
     LaunchedEffect(activeMessages.size, activeMessages.lastOrNull()?.text?.length) {
         if (activeMessages.isNotEmpty()) listState.animateScrollToItem(activeMessages.lastIndex)
@@ -116,87 +150,16 @@ fun ChatScreen(
 
     fun runAssistantTurn(convoId: String, profile: ApiProfile, historySnapshot: List<ChatMessage>) {
         activeJob?.cancel()
-        val modelDisplayName = profile.label.ifBlank { profile.modelId }
-        val assistantId = UUID.randomUUID().toString()
-        container.chatRepository.appendMessage(
-            convoId,
-            ChatMessage(
-                id = assistantId,
-                role = MessageRole.ASSISTANT,
-                text = "",
-                modelLabel = modelDisplayName,
-                modelId = profile.modelId,
-                provider = profile.provider
-            )
+        activeJob = launchAssistantTurn(
+            scope = scope,
+            container = container,
+            convoId = convoId,
+            profile = profile,
+            historySnapshot = historySnapshot,
+            onStreamingChanged = { streamingMessageId = it },
+            onToolStatus = { toolStatus = it },
+            onFinished = { activeJob = null }
         )
-        streamingMessageId = assistantId
-        toolStatus = null
-
-        activeJob = scope.launch {
-            val txtBuf = StringBuilder()
-            val thinkBuf = StringBuilder()
-            val genAtts = mutableListOf<ChatAttachment>()
-            try {
-                container.agentLoop.runTurn(profile, historySnapshot).collect { ev ->
-                    when (ev) {
-                        is AgentEvent.ThinkingDelta -> {
-                            thinkBuf.append(ev.text)
-                            container.chatRepository.updateMessage(convoId, assistantId, persistToDisk = false) {
-                                it.copy(thinkingText = thinkBuf.toString())
-                            }
-                        }
-                        is AgentEvent.TextDelta -> {
-                            toolStatus = null
-                            txtBuf.append(ev.text)
-                            container.chatRepository.updateMessage(convoId, assistantId, persistToDisk = false) {
-                                it.copy(text = txtBuf.toString())
-                            }
-                        }
-                        is AgentEvent.ToolProgress -> toolStatus = ev.status
-                        is AgentEvent.ImageAttached -> {
-                            genAtts.add(ev.attachment)
-                            container.chatRepository.updateMessage(convoId, assistantId, persistToDisk = true) {
-                                it.copy(attachments = genAtts.toList())
-                            }
-                        }
-                        is AgentEvent.WebSourcesFound -> {
-                            container.chatRepository.updateMessage(convoId, assistantId, persistToDisk = false) {
-                                it.copy(webSources = ev.sources)
-                            }
-                        }
-                        is AgentEvent.GeminiHandoffReady -> {
-                            container.chatRepository.updateMessage(convoId, assistantId, persistToDisk = true) {
-                                it.copy(geminiHandoff = ev.draft)
-                            }
-                        }
-                        is AgentEvent.Done -> container.chatRepository.updateMessage(convoId, assistantId, persistToDisk = true) {
-                            it.copy(
-                                text = ev.finalText,
-                                thinkingText = ev.finalThinking,
-                                attachments = ev.attachments,
-                                modelLabel = modelDisplayName,
-                                modelId = profile.modelId,
-                                provider = profile.provider,
-                                inputTokens = ev.inputTokens.takeIf { n -> n > 0 },
-                                outputTokens = ev.outputTokens.takeIf { n -> n > 0 },
-                                cachedTokens = ev.cachedTokens.takeIf { n -> n > 0 },
-                                geminiHandoff = ev.geminiHandoff ?: it.geminiHandoff,
-                                webSources = ev.webSources.ifEmpty { it.webSources }
-                            )
-                        }
-                        is AgentEvent.Error -> container.chatRepository.updateMessage(convoId, assistantId, persistToDisk = true) {
-                            it.copy(text = ev.message, isError = true)
-                        }
-                    }
-                }
-            } catch (_: CancellationException) {
-                container.chatRepository.flush()
-            } finally {
-                streamingMessageId = null
-                toolStatus = null
-                activeJob = null
-            }
-        }
     }
 
     fun sendCurrentMessage() {
@@ -220,20 +183,6 @@ fun ChatScreen(
         val remaining = container.chatRepository.truncateFromMessage(convoId, target.id, includeTarget = true)
         if (remaining.isEmpty()) return
         runAssistantTurn(convoId, profile, remaining)
-    }
-
-    fun approveGeminiHandoff(message: ChatMessage) {
-        val draft = message.geminiHandoff ?: return
-        val convoId = activeConvoId
-        sendingGeminiMessageId = message.id
-        scope.launch {
-            val result = container.geminiBridgeTool.executeDraft(draft)
-            val nextStatus = if (result.isError) "FAILED" else "SENT"
-            container.chatRepository.updateMessage(convoId, message.id, persistToDisk = true) {
-                it.copy(geminiHandoff = draft.copy(status = nextStatus, resultNote = result.output))
-            }
-            sendingGeminiMessageId = null
-        }
     }
 
     Column(modifier = modifier.fillMaxSize().imePadding()) {
@@ -272,7 +221,9 @@ fun ChatScreen(
                         },
                         onRegenerate = { target -> regenerateMessage(target) },
                         onTryOtherModel = { target -> retryWithModelTarget = target },
-                        onApproveGeminiHandoff = { target -> approveGeminiHandoff(target) },
+                        onApproveGeminiHandoff = { target ->
+                            launchGeminiHandoff(scope, container, activeConvoId, target) { sendingGeminiMessageId = it }
+                        },
                         onCancelGeminiHandoff = { target ->
                             val draft = target.geminiHandoff ?: return@ChatMessageBubble
                             container.chatRepository.updateMessage(activeConvoId, target.id, persistToDisk = true) {
@@ -326,6 +277,7 @@ fun ChatScreen(
             thinkingEffort = settings.thinkingEffort,
             webSearchEnabled = settings.webSearchEnabled,
             onPickPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onPickDocument = { documentPicker.launch(arrayOf("application/pdf", "text/*", "application/json", "application/xml", "*/*")) },
             onSelectThinkingEffort = { effort -> container.storage.updateSettings { it.copy(thinkingEffort = effort) } },
             onToggleWebSearch = { enabled -> container.storage.updateSettings { it.copy(webSearchEnabled = enabled) } },
             onDismiss = { showComposerMenu = false }
@@ -364,11 +316,7 @@ fun ChatScreen(
                 val trimmed = editDraftText.trim()
                 editingMessage = null
                 if (trimmed.isNotEmpty() && activeProfile != null) {
-                    val updatedHistory = container.chatRepository.replaceMessageAndTruncateAfter(
-                        activeConvoId,
-                        target.id,
-                        trimmed
-                    )
+                    val updatedHistory = container.chatRepository.replaceMessageAndTruncateAfter(activeConvoId, target.id, trimmed)
                     runAssistantTurn(activeConvoId, activeProfile, updatedHistory)
                 }
             }

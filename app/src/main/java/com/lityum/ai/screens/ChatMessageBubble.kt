@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -84,53 +85,73 @@ fun ChatMessageBubble(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (!isUser && (!message.thinkingText.isNullOrBlank() || (isStreaming && thinkingEnabled && message.text.isEmpty()))) {
-                ThinkingCard(
-                    thinkingText = message.thinkingText.orEmpty(),
-                    isStreaming = isStreaming && message.text.isEmpty()
-                )
+                ThinkingCard(thinkingText = message.thinkingText.orEmpty(), isStreaming = isStreaming && message.text.isEmpty())
             } else if (!isUser && isStreaming && !thinkingEnabled && message.text.isEmpty() && !message.isError) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp)
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
-                        color = ClaudeColors.Accent
-                    )
-                    Text(
-                        text = "Yanıtlanıyor...",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ClaudeColors.TextSecondary
-                    )
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = ClaudeColors.Accent)
+                    Text("Yanıtlanıyor...", style = MaterialTheme.typography.bodySmall, color = ClaudeColors.TextSecondary)
                 }
             }
 
             if (message.attachments.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    message.attachments.forEach { attachment ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(
-                                1.dp,
-                                if (attachment.isAiGenerated) ClaudeColors.Accent.copy(alpha = 0.5f) else ClaudeColors.BorderSubtle
-                            ),
-                            color = ClaudeColors.Surface,
-                            modifier = Modifier
-                                .size(if (message.attachments.size == 1) 220.dp else 148.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { onImageClick(attachment) }
-                        ) {
-                            AsyncImage(
-                                model = File(attachment.localPath),
-                                contentDescription = if (attachment.isAiGenerated) "Üretilen görsel" else "Eklenen görsel",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                val images = message.attachments.filter { it.isImage }
+                val docs = message.attachments.filterNot { it.isImage }
+                if (docs.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        docs.forEach { doc ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = ClaudeColors.Surface,
+                                border = BorderStroke(1.dp, ClaudeColors.BorderSubtle),
+                                modifier = Modifier.widthIn(max = 230.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Outlined.Description, contentDescription = "Belge", tint = ClaudeColors.AccentText, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = doc.displayName?.ifBlank { "Ekli Belge" } ?: "Ekli Belge",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = ClaudeColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (images.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        images.forEach { attachment ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, if (attachment.isAiGenerated) ClaudeColors.Accent.copy(alpha = 0.5f) else ClaudeColors.BorderSubtle),
+                                color = ClaudeColors.Surface,
+                                modifier = Modifier
+                                    .size(if (images.size == 1) 220.dp else 148.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onImageClick(attachment) }
+                            ) {
+                                AsyncImage(
+                                    model = File(attachment.localPath),
+                                    contentDescription = if (attachment.isAiGenerated) "Üretilen görsel" else "Eklenen görsel",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
                 }
@@ -141,8 +162,7 @@ fun ChatMessageBubble(
                     val containerColor = if (message.isError) ClaudeColors.DangerBg else ClaudeColors.SurfaceElevated
                     val borderColor = if (message.isError) ClaudeColors.Danger.copy(alpha = 0.5f) else ClaudeColors.BorderSubtle
                     val bubbleShape = RoundedCornerShape(
-                        topStart = 20.dp,
-                        topEnd = 20.dp,
+                        topStart = 20.dp, topEnd = 20.dp,
                         bottomStart = if (isUser) 20.dp else 6.dp,
                         bottomEnd = if (isUser) 6.dp else 20.dp
                     )
@@ -150,46 +170,23 @@ fun ChatMessageBubble(
                         shape = bubbleShape,
                         color = containerColor,
                         border = BorderStroke(1.dp, borderColor),
-                        modifier = if (isUser && !isBusy) {
-                            Modifier.clip(bubbleShape).clickable { showUserActions = !showUserActions }
-                        } else {
-                            Modifier
-                        }
+                        modifier = if (isUser && !isBusy) Modifier.clip(bubbleShape).clickable { showUserActions = !showUserActions } else Modifier
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             if (message.isError) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ErrorOutline,
-                                        contentDescription = "Hata",
-                                        tint = ClaudeColors.Danger,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = "Hata",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = ClaudeColors.Danger
-                                    )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(Icons.Default.ErrorOutline, contentDescription = "Hata", tint = ClaudeColors.Danger, modifier = Modifier.size(16.dp))
+                                    Text("Hata", style = MaterialTheme.typography.labelMedium, color = ClaudeColors.Danger)
                                 }
                             }
-                            Text(
-                                text = message.text,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = ClaudeColors.TextPrimary
-                            )
+                            Text(message.text, style = MaterialTheme.typography.bodyLarge, color = ClaudeColors.TextPrimary)
                         }
                     }
                 } else {
-                    MarkdownContent(
-                        markdown = message.text,
-                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
-                    )
+                    MarkdownContent(markdown = message.text, modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp))
                 }
             }
 
@@ -208,37 +205,12 @@ fun ChatMessageBubble(
 
             if (isUser && !isBusy && message.text.isNotBlank()) {
                 AnimatedVisibility(visible = showUserActions) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                copyText(context, message.text)
-                                showUserActions = false
-                            },
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = "Kopyala",
-                                tint = ClaudeColors.TextMuted,
-                                modifier = Modifier.size(14.dp)
-                            )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        IconButton(onClick = { copyText(context, message.text); showUserActions = false }, modifier = Modifier.size(26.dp)) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Kopyala", tint = ClaudeColors.TextMuted, modifier = Modifier.size(14.dp))
                         }
-                        IconButton(
-                            onClick = {
-                                showUserActions = false
-                                onEditUserMessage(message)
-                            },
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = "Düzenle",
-                                tint = ClaudeColors.TextMuted,
-                                modifier = Modifier.size(14.dp)
-                            )
+                        IconButton(onClick = { showUserActions = false; onEditUserMessage(message) }, modifier = Modifier.size(26.dp)) {
+                            Icon(Icons.Default.Edit, contentDescription = "Düzenle", tint = ClaudeColors.TextMuted, modifier = Modifier.size(14.dp))
                         }
                     }
                 }
@@ -246,71 +218,32 @@ fun ChatMessageBubble(
 
             if (!isUser && !isStreaming && (message.text.isNotBlank() || message.isError)) {
                 val usageLine = formatTokenAndCost(message)
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         if (!message.isError && message.text.isNotBlank()) {
-                            IconButton(
-                                onClick = { copyText(context, message.text) },
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ContentCopy,
-                                    contentDescription = "Kopyala",
-                                    tint = ClaudeColors.TextMuted,
-                                    modifier = Modifier.size(15.dp)
-                                )
+                            IconButton(onClick = { copyText(context, message.text) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = "Kopyala", tint = ClaudeColors.TextMuted, modifier = Modifier.size(15.dp))
                             }
                         }
-                        IconButton(
-                            onClick = { onRegenerate(message) },
-                            enabled = !isBusy,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Yeniden oluştur",
-                                tint = ClaudeColors.TextMuted,
-                                modifier = Modifier.size(16.dp)
-                            )
+                        IconButton(onClick = { onRegenerate(message) }, enabled = !isBusy, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Yeniden oluştur", tint = ClaudeColors.TextMuted, modifier = Modifier.size(16.dp))
                         }
-                        IconButton(
-                            onClick = { onTryOtherModel(message) },
-                            enabled = !isBusy,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SwapHoriz,
-                                contentDescription = "Başka modelle dene",
-                                tint = ClaudeColors.TextMuted,
-                                modifier = Modifier.size(16.dp)
-                            )
+                        IconButton(onClick = { onTryOtherModel(message) }, enabled = !isBusy, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.SwapHoriz, contentDescription = "Başka modelle dene", tint = ClaudeColors.TextMuted, modifier = Modifier.size(16.dp))
                         }
                         if (message.provider != null || !message.modelLabel.isNullOrBlank()) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(start = 4.dp)
+                                modifier = Modifier.weight(1f).padding(start = 4.dp)
                             ) {
-                                message.provider?.let { prov ->
-                                    BrandIcon(provider = prov, size = 13.dp)
-                                }
+                                message.provider?.let { BrandIcon(provider = it, size = 13.dp) }
                                 message.modelLabel?.takeIf { it.isNotBlank() }?.let { label ->
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ClaudeColors.TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Text(label, style = MaterialTheme.typography.labelSmall, color = ClaudeColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -343,11 +276,7 @@ private fun formatTokenAndCost(message: ChatMessage): String? {
     val total = inVal + outVal
     if (total <= 0) return null
     val base = "$total token ($inVal giriş · $outVal çıkış)"
-    val withCache = if (message.cachedTokens != null && message.cachedTokens > 0) {
-        "$base · ${message.cachedTokens} önbellek"
-    } else {
-        base
-    }
+    val withCache = if (message.cachedTokens != null && message.cachedTokens > 0) "$base · ${message.cachedTokens} önbellek" else base
     val costUsd = ModelCatalog.estimateCostUsd(
         modelId = message.modelId,
         modelLabel = message.modelLabel,
@@ -356,9 +285,5 @@ private fun formatTokenAndCost(message: ChatMessage): String? {
         outputTokens = message.outputTokens,
         cachedTokens = message.cachedTokens
     )
-    return if (costUsd != null) {
-        "$withCache · ${ModelCatalog.formatUsdCost(costUsd)}"
-    } else {
-        withCache
-    }
+    return if (costUsd != null) "$withCache · ${ModelCatalog.formatUsdCost(costUsd)}" else withCache
 }
