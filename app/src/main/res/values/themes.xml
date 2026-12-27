@@ -1,3 +1,7 @@
 <resources>
-    <style name="Theme.LityumAI" parent="android:Theme.Material.NoActionBar" />
+    <style name="Theme.LityumAI" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#191815</item>
+        <item name="android:statusBarColor">#191815</item>
+        <item name="android:navigationBarColor">#191815</item>
+    </style>
 </resources>

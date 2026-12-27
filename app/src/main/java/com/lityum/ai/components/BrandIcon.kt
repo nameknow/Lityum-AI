@@ -1,48 +1,70 @@
 package com.lityum.ai.components
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.lityum.ai.R
 import com.lityum.ai.data.ProviderId
 
 @Composable
 fun BrandIcon(
     provider: ProviderId,
-    size: Dp = 22.dp,
+    size: Dp = 24.dp,
     modifier: Modifier = Modifier
 ) {
-    val (bg, fg, glyph) = when (provider) {
-        ProviderId.GEMINI -> Triple(Color(0xFF1A73E8), Color.White, "G")
-        ProviderId.ANTHROPIC -> Triple(Color(0xFFD97757), Color.White, "A")
-        ProviderId.DEEPSEEK -> Triple(Color(0xFF4D6BFE), Color.White, "D")
-        ProviderId.OPENAI -> Triple(Color(0xFF10A37F), Color.White, "O")
-        ProviderId.GROQ -> Triple(Color(0xFFF55036), Color.White, "Q")
-        ProviderId.OPENROUTER -> Triple(Color(0xFF6366F1), Color.White, "R")
-        ProviderId.HUGGINGFACE -> Triple(Color(0xFFFFD21E), Color(0xFF111827), "H")
+    val drawableRes = when (provider) {
+        ProviderId.GEMINI -> R.drawable.ic_brand_gemini
+        ProviderId.ANTHROPIC -> R.drawable.ic_brand_anthropic
+        ProviderId.DEEPSEEK -> R.drawable.ic_brand_deepseek
+        ProviderId.OPENAI -> R.drawable.ic_brand_openai
+        ProviderId.GROQ -> R.drawable.ic_brand_groq
+        ProviderId.OPENROUTER -> R.drawable.ic_brand_openrouter
+        ProviderId.HUGGINGFACE -> R.drawable.ic_brand_huggingface
     }
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(bg),
-        contentAlignment = Alignment.Center
+
+    val badgeBg = when (provider) {
+        ProviderId.OPENAI -> Color(0xFF10A37F)
+        ProviderId.OPENROUTER -> Color(0xFF2E2D29)
+        ProviderId.ANTHROPIC -> Color(0xFF2A211D)
+        ProviderId.GEMINI -> Color(0xFF1D2430)
+        ProviderId.DEEPSEEK -> Color(0xFF1C2233)
+        ProviderId.GROQ -> Color(0xFF2D1E1B)
+        ProviderId.HUGGINGFACE -> Color(0xFF2A261B)
+    }
+
+    val inset = (size.value * 0.17f).dp
+
+    Surface(
+        modifier = modifier.size(size),
+        shape = CircleShape,
+        color = badgeBg,
+        border = BorderStroke(0.75.dp, ClaudeColors.BorderSubtle)
     ) {
-        Text(
-            text = glyph,
-            color = fg,
-            fontSize = (size.value * 0.52f).sp,
-            fontWeight = FontWeight.Bold
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(inset),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(id = drawableRes),
+                contentDescription = provider.displayName,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
