@@ -4,11 +4,16 @@ import com.lityum.ai.data.ApiProfile
 import com.lityum.ai.data.AppStorage
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.ChatMessage
+import com.lityum.ai.data.LityumSkill
+import com.lityum.ai.data.MemoryDatabase
+import com.lityum.ai.data.MemoryQuerySanitizer
 import com.lityum.ai.data.ProviderId
 import com.lityum.ai.data.SkillRepository
 import com.lityum.ai.data.WebSource
 import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.ToolInvocation
+import com.lityum.ai.tools.mcp.McpProtocolHelper
+import com.lityum.ai.tools.mcp.McpRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -39,11 +44,14 @@ class AgentLoop(
     private val anthropicClient: AnthropicClient,
     private val openAiCompatClient: OpenAiCompatClient,
     private val tools: Map<String, LityumTool>,
-    private val skillRepository: SkillRepository
+    private val skillRepository: SkillRepository,
+    private val memoryDatabase: MemoryDatabase,
+    private val mcpRepository: McpRepository
 ) {
     fun runTurn(
         profile: ApiProfile,
-        history: List<ChatMessage>
+        history: List<ChatMessage>,
+        activeSlashSkill: LityumSkill? = null
     ): Flow<AgentEvent> = flow {
         val apiKey = storage.readProfileKey(profile.id)
         if (apiKey.isNullOrBlank()) {
@@ -54,9 +62,14 @@ class AgentLoop(
         val currentSettings = storage.settings.value
         val client = clientFor(profile.provider)
         val staticPrefix = PromptCacheBuilder.buildStaticSystemPrefix()
+        val memoryIndex = MemoryQuerySanitizer.formatPromptIndex(memoryDatabase.activeMemories.value)
+        val mcpIndex = McpProtocolHelper.formatCompactPromptIndex(mcpRepository.enabledServers())
         val dynamicSuffix = PromptCacheBuilder.buildDynamicContextSuffix(
             customMemory = currentSettings.customMemory,
-            enabledSkills = skillRepository.enabledSkills()
+            enabledSkills = skillRepository.autoModelSkills(),
+            activeSlashSkill = activeSlashSkill,
+            memoryIndex = memoryIndex,
+            mcpIndex = mcpIndex
         )
         val toolSpecs = PromptCacheBuilder.buildCompactToolSpecs(
             webSearchEnabled = currentSettings.webSearchEnabled

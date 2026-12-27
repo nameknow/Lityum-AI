@@ -52,6 +52,8 @@ internal object AgentHistoryBuilder {
         "web_search" -> "Web'de aranıyor..."
         "generate_image" -> "Görsel oluşturuluyor..."
         "manage_skills" -> "Beceriler güncelleniyor..."
+        "memory_tool" -> "Hafıza taranıyor..."
+        "mcp_tool" -> "MCP aracı çalıştırılıyor..."
         else -> "$name çalıştırılıyor..."
     }
 

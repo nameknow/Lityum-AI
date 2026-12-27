@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,19 +35,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.lityum.ai.AppContainer
 import com.lityum.ai.components.ClaudeColors
 import com.lityum.ai.components.ComposerMenuSheet
 import com.lityum.ai.components.ImageViewerDialog
+import com.lityum.ai.components.McpApprovalCard
 import com.lityum.ai.components.ModelPickerSheet
 import com.lityum.ai.components.SpeechInputHelper
 import com.lityum.ai.data.ApiProfile
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.ChatMessage
 import com.lityum.ai.data.DocumentExtractor
+import com.lityum.ai.data.LityumSkill
 import com.lityum.ai.data.MessageRole
+import com.lityum.ai.data.SlashSkillParser
 import com.lityum.ai.data.ThinkingEffort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -68,7 +74,10 @@ fun ChatScreen(
     val settings by container.storage.settings.collectAsState()
     val conversations by container.chatRepository.conversations.collectAsState()
     val activeConvoId by container.chatRepository.activeConversationId.collectAsState()
+    val allSkills by container.skillRepository.skills.collectAsState()
+    val pendingApproval by container.pendingMcpApproval.collectAsState()
 
+    val enabledSkills = remember(allSkills) { allSkills.filter { it.enabled } }
     val activeProfile = profiles.firstOrNull { it.id == settings.activeProfileId }
         ?: profiles.firstOrNull { it.isDefault }
         ?: profiles.firstOrNull()
@@ -86,6 +95,10 @@ fun ChatScreen(
     var streamingMessageId by remember { mutableStateOf<String?>(null) }
     var toolStatus by remember { mutableStateOf<String?>(null) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
+
+    val slashSuggestions = remember(inputText, enabledSkills) {
+        SlashSkillParser.suggest(inputText, enabledSkills)
+    }
 
     val speechHelper = remember {
         SpeechInputHelper(
@@ -117,24 +130,9 @@ fun ChatScreen(
                     Toast.makeText(context, "Dosya eklenemedi (maks. 15 MB).", Toast.LENGTH_SHORT).show()
                 } else {
                     val additions = buildList {
-                        add(
-                            ChatAttachment(
-                                localPath = extracted.savedPath,
-                                mimeType = extracted.mimeType,
-                                isAiGenerated = false,
-                                displayName = extracted.displayName,
-                                extractedText = extracted.extractedText
-                            )
-                        )
+                        add(ChatAttachment(extracted.savedPath, extracted.mimeType, false, extracted.displayName, extracted.extractedText))
                         extracted.fallbackPreviewImagePath?.let { previewPath ->
-                            add(
-                                ChatAttachment(
-                                    localPath = previewPath,
-                                    mimeType = "image/jpeg",
-                                    isAiGenerated = false,
-                                    displayName = "${extracted.displayName} (Sayfa 1)"
-                                )
-                            )
+                            add(ChatAttachment(previewPath, "image/jpeg", false, "${extracted.displayName} (Sayfa 1)"))
                         }
                     }
                     pendingAttachments = pendingAttachments + additions
@@ -147,7 +145,12 @@ fun ChatScreen(
         if (activeMessages.isNotEmpty()) listState.animateScrollToItem(activeMessages.lastIndex)
     }
 
-    fun runAssistantTurn(convoId: String, profile: ApiProfile, historySnapshot: List<ChatMessage>) {
+    fun runAssistantTurn(
+        convoId: String,
+        profile: ApiProfile,
+        historySnapshot: List<ChatMessage>,
+        activeSlashSkill: LityumSkill? = null
+    ) {
         activeJob?.cancel()
         activeJob = launchAssistantTurn(
             scope = scope,
@@ -155,6 +158,7 @@ fun ChatScreen(
             convoId = convoId,
             profile = profile,
             historySnapshot = historySnapshot,
+            activeSlashSkill = activeSlashSkill,
             onStreamingChanged = { streamingMessageId = it },
             onToolStatus = { toolStatus = it },
             onFinished = { activeJob = null }
@@ -167,13 +171,14 @@ fun ChatScreen(
         if (text.isEmpty() && atts.isEmpty()) return
         val profile = activeProfile ?: run { showModelSheet = true; return }
         val convoId = activeConvoId
+        val matchedSlash = SlashSkillParser.parse(text, enabledSkills)
         inputText = ""
         pendingAttachments = emptyList()
         container.chatRepository.appendMessage(
             convoId,
             ChatMessage(UUID.randomUUID().toString(), MessageRole.USER, text, attachments = atts)
         )
-        runAssistantTurn(convoId, profile, container.chatRepository.messagesFor(convoId))
+        runAssistantTurn(convoId, profile, container.chatRepository.messagesFor(convoId), matchedSlash?.skill)
     }
 
     fun regenerateMessage(target: ChatMessage, overrideProfile: ApiProfile? = null) {
@@ -181,7 +186,10 @@ fun ChatScreen(
         val convoId = activeConvoId
         val remaining = container.chatRepository.truncateFromMessage(convoId, target.id, includeTarget = true)
         if (remaining.isEmpty()) return
-        runAssistantTurn(convoId, profile, remaining)
+        val matchedSlash = remaining.lastOrNull { it.role == MessageRole.USER }?.let {
+            SlashSkillParser.parse(it.text, enabledSkills)
+        }
+        runAssistantTurn(convoId, profile, remaining, matchedSlash?.skill)
     }
 
     Column(modifier = modifier.fillMaxSize().imePadding()) {
@@ -194,11 +202,7 @@ fun ChatScreen(
         HorizontalDivider(color = ClaudeColors.BorderSubtle)
 
         if (activeMessages.isEmpty()) {
-            ChatEmptyState(
-                hasActiveProfile = activeProfile != null,
-                onGoToApiTab = onGoToApiTab,
-                modifier = Modifier.weight(1f)
-            )
+            ChatEmptyState(hasActiveProfile = activeProfile != null, onGoToApiTab = onGoToApiTab, modifier = Modifier.weight(1f))
         } else {
             LazyColumn(
                 state = listState,
@@ -213,15 +217,20 @@ fun ChatScreen(
                         thinkingEnabled = settings.thinkingEffort != ThinkingEffort.OFF,
                         isBusy = streamingMessageId != null,
                         onImageClick = { viewerAttachment = it },
-                        onEditUserMessage = { target ->
-                            editingMessage = target
-                            editDraftText = target.text
-                        },
+                        onEditUserMessage = { target -> editingMessage = target; editDraftText = target.text },
                         onRegenerate = { target -> regenerateMessage(target) },
                         onTryOtherModel = { target -> retryWithModelTarget = target }
                     )
                 }
             }
+        }
+
+        pendingApproval?.let { req ->
+            McpApprovalCard(
+                request = req,
+                onApprove = { container.resolveMcpApproval(true) },
+                onDeny = { container.resolveMcpApproval(false) }
+            )
         }
 
         toolStatus?.let { status ->
@@ -237,6 +246,28 @@ fun ChatScreen(
                     color = ClaudeColors.AccentText,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
+            }
+        }
+
+        if (slashSuggestions.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(slashSuggestions, key = { it.id }) { skill ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ClaudeColors.SurfaceElevated,
+                        border = BorderStroke(1.dp, ClaudeColors.Accent.copy(alpha = 0.45f)),
+                        modifier = Modifier.clickable { inputText = "/${skill.id} " }
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                            Text("/${skill.id}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = ClaudeColors.AccentText)
+                            Text(skill.name, style = MaterialTheme.typography.labelSmall, color = ClaudeColors.TextSecondary)
+                        }
+                    }
+                }
             }
         }
 
@@ -274,23 +305,14 @@ fun ChatScreen(
     }
 
     if (showModelSheet) {
-        ModelPickerSheet(
-            profiles = profiles,
-            activeProfileId = activeProfile?.id,
-            onSelect = { container.storage.selectActiveProfile(it.id) },
-            onGoToApiSettings = onGoToApiTab,
-            onDismiss = { showModelSheet = false }
-        )
+        ModelPickerSheet(profiles, activeProfile?.id, { container.storage.selectActiveProfile(it.id) }, onGoToApiTab) { showModelSheet = false }
     }
 
     retryWithModelTarget?.let { target ->
         ModelPickerSheet(
             profiles = profiles,
             activeProfileId = activeProfile?.id,
-            onSelect = { chosen ->
-                retryWithModelTarget = null
-                regenerateMessage(target, overrideProfile = chosen)
-            },
+            onSelect = { chosen -> retryWithModelTarget = null; regenerateMessage(target, overrideProfile = chosen) },
             onGoToApiSettings = { retryWithModelTarget = null; onGoToApiTab() },
             onDismiss = { retryWithModelTarget = null }
         )
@@ -306,13 +328,12 @@ fun ChatScreen(
                 editingMessage = null
                 if (trimmed.isNotEmpty() && activeProfile != null) {
                     val updatedHistory = container.chatRepository.replaceMessageAndTruncateAfter(activeConvoId, target.id, trimmed)
-                    runAssistantTurn(activeConvoId, activeProfile, updatedHistory)
+                    val matchedSlash = SlashSkillParser.parse(trimmed, enabledSkills)
+                    runAssistantTurn(activeConvoId, activeProfile, updatedHistory, matchedSlash?.skill)
                 }
             }
         )
     }
 
-    viewerAttachment?.let { att ->
-        ImageViewerDialog(attachment = att) { viewerAttachment = null }
-    }
+    viewerAttachment?.let { att -> ImageViewerDialog(attachment = att) { viewerAttachment = null } }
 }

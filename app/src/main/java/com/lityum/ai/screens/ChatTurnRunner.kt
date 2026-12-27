@@ -5,6 +5,7 @@ import com.lityum.ai.ai.AgentEvent
 import com.lityum.ai.data.ApiProfile
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.ChatMessage
+import com.lityum.ai.data.LityumSkill
 import com.lityum.ai.data.MessageRole
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +19,7 @@ internal fun launchAssistantTurn(
     convoId: String,
     profile: ApiProfile,
     historySnapshot: List<ChatMessage>,
+    activeSlashSkill: LityumSkill? = null,
     onStreamingChanged: (String?) -> Unit,
     onToolStatus: (String?) -> Unit,
     onFinished: () -> Unit
@@ -43,7 +45,7 @@ internal fun launchAssistantTurn(
         val thinkBuf = StringBuilder()
         val genAtts = mutableListOf<ChatAttachment>()
         try {
-            container.agentLoop.runTurn(profile, historySnapshot).collect { ev ->
+            container.agentLoop.runTurn(profile, historySnapshot, activeSlashSkill).collect { ev ->
                 when (ev) {
                     is AgentEvent.ThinkingDelta -> {
                         thinkBuf.append(ev.text)
@@ -92,6 +94,7 @@ internal fun launchAssistantTurn(
         } catch (_: CancellationException) {
             container.chatRepository.flush()
         } finally {
+            container.resolveMcpApproval(false)
             onStreamingChanged(null)
             onToolStatus(null)
             onFinished()

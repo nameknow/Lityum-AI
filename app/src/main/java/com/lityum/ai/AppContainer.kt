@@ -8,11 +8,21 @@ import com.lityum.ai.ai.OpenAiCompatClient
 import com.lityum.ai.data.AppStorage
 import com.lityum.ai.data.ChatRepository
 import com.lityum.ai.data.KeystoreVault
+import com.lityum.ai.data.MemoryDatabase
 import com.lityum.ai.data.SkillRepository
 import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.image.ImageGenTool
+import com.lityum.ai.tools.mcp.McpApprovalRequest
+import com.lityum.ai.tools.mcp.McpHttpClient
+import com.lityum.ai.tools.mcp.McpRepository
+import com.lityum.ai.tools.mcp.McpTool
+import com.lityum.ai.tools.memory.MemoryTool
 import com.lityum.ai.tools.skills.SkillManagerTool
 import com.lityum.ai.tools.web.WebSearchTool
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -29,8 +39,43 @@ class AppContainer(context: Context) {
 
     val vault: KeystoreVault by lazy { KeystoreVault(appContext) }
     val storage: AppStorage by lazy { AppStorage(appContext, vault) }
-    val chatRepository: ChatRepository by lazy { ChatRepository(storage) }
+    val memoryDatabase: MemoryDatabase by lazy { MemoryDatabase(appContext) }
+    val chatRepository: ChatRepository by lazy { ChatRepository(storage, memoryDatabase) }
     val skillRepository: SkillRepository by lazy { SkillRepository(appContext) }
+    val mcpRepository: McpRepository by lazy { McpRepository(appContext, vault) }
+    val mcpHttpClient: McpHttpClient by lazy { McpHttpClient(mcpRepository, httpClient) }
+
+    private val approvalLock = Any()
+    private val _pendingMcpApproval = MutableStateFlow<McpApprovalRequest?>(null)
+    val pendingMcpApproval: StateFlow<McpApprovalRequest?> = _pendingMcpApproval.asStateFlow()
+    private var approvalDeferred: CompletableDeferred<Boolean>? = null
+
+    suspend fun requestMcpApproval(request: McpApprovalRequest): Boolean {
+        val deferred = CompletableDeferred<Boolean>()
+        synchronized(approvalLock) {
+            approvalDeferred?.complete(false)
+            approvalDeferred = deferred
+            _pendingMcpApproval.value = request
+        }
+        return try {
+            deferred.await()
+        } finally {
+            synchronized(approvalLock) {
+                if (approvalDeferred === deferred) {
+                    approvalDeferred = null
+                    _pendingMcpApproval.value = null
+                }
+            }
+        }
+    }
+
+    fun resolveMcpApproval(approved: Boolean) {
+        synchronized(approvalLock) {
+            approvalDeferred?.complete(approved)
+            approvalDeferred = null
+            _pendingMcpApproval.value = null
+        }
+    }
 
     val geminiClient: GeminiClient by lazy { GeminiClient(httpClient) }
     val anthropicClient: AnthropicClient by lazy { AnthropicClient(httpClient) }
@@ -40,7 +85,9 @@ class AppContainer(context: Context) {
         listOf(
             WebSearchTool(httpClient),
             ImageGenTool(storage, httpClient),
-            SkillManagerTool(skillRepository)
+            SkillManagerTool(skillRepository),
+            MemoryTool(memoryDatabase),
+            McpTool(mcpRepository, mcpHttpClient, ::requestMcpApproval)
         ).associateBy { it.name }
     }
 
@@ -51,7 +98,9 @@ class AppContainer(context: Context) {
             anthropicClient = anthropicClient,
             openAiCompatClient = openAiCompatClient,
             tools = tools,
-            skillRepository = skillRepository
+            skillRepository = skillRepository,
+            memoryDatabase = memoryDatabase,
+            mcpRepository = mcpRepository
         )
     }
 
