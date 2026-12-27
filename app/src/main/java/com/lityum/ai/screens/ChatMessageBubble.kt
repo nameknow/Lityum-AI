@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.lityum.ai.components.BrandIcon
 import com.lityum.ai.components.ClaudeColors
-import com.lityum.ai.components.GeminiHandoffCard
 import com.lityum.ai.components.MarkdownContent
 import com.lityum.ai.components.ThinkingCard
 import com.lityum.ai.components.WebSourcesBar
@@ -62,13 +61,10 @@ fun ChatMessageBubble(
     isStreaming: Boolean = false,
     thinkingEnabled: Boolean = false,
     isBusy: Boolean = false,
-    isSendingGemini: Boolean = false,
     onImageClick: (ChatAttachment) -> Unit,
     onEditUserMessage: (ChatMessage) -> Unit = {},
     onRegenerate: (ChatMessage) -> Unit = {},
     onTryOtherModel: (ChatMessage) -> Unit = {},
-    onApproveGeminiHandoff: (ChatMessage) -> Unit = {},
-    onCancelGeminiHandoff: (ChatMessage) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -192,15 +188,6 @@ fun ChatMessageBubble(
 
             if (!isUser && message.webSources.isNotEmpty()) {
                 WebSourcesBar(sources = message.webSources)
-            }
-
-            message.geminiHandoff?.let { draft ->
-                GeminiHandoffCard(
-                    draft = draft,
-                    isSending = isSendingGemini,
-                    onApprove = { onApproveGeminiHandoff(message) },
-                    onCancel = { onCancelGeminiHandoff(message) }
-                )
             }
 
             if (isUser && !isBusy && message.text.isNotBlank()) {

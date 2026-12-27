@@ -21,7 +21,7 @@ class SkillRepositoryTest {
         val file = File(tempFolder.root, "skills.json")
         val repo = SkillRepository(file)
 
-        assertEquals(4, repo.list().size)
+        assertEquals(3, repo.list().size)
         assertNotNull(repo.find("research"))
         assertNotNull(repo.find("Derin Araştırma"))
 
@@ -32,14 +32,14 @@ class SkillRepositoryTest {
             instructions = "Her yanıtı 3 maddede özetle."
         )
         assertEquals("turkce-ozet", created.id)
-        assertEquals(5, repo.list().size)
+        assertEquals(4, repo.list().size)
 
         repo.setEnabled("turkce-ozet", false)
         assertFalse(repo.find("turkce-ozet")!!.enabled)
 
         // Reload from disk to verify persistence
         val reloaded = SkillRepository(file)
-        assertEquals(5, reloaded.list().size)
+        assertEquals(4, reloaded.list().size)
         assertFalse(reloaded.find("turkce-ozet")!!.enabled)
 
         assertTrue(reloaded.delete("turkce-ozet"))

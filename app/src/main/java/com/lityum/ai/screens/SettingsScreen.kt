@@ -1,9 +1,7 @@
 package com.lityum.ai.screens
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.WarningAmber
@@ -54,7 +51,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lityum.ai.AppContainer
 import com.lityum.ai.components.ClaudeColors
 import com.lityum.ai.components.UsageStatsCard
-import com.lityum.ai.tools.phone.LityumAccessibilityService
 
 @Composable
 fun SettingsScreen(
@@ -66,7 +62,6 @@ fun SettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val settings by container.storage.settings.collectAsState()
     val conversations by container.chatRepository.conversations.collectAsState()
-    val a11yConnected by LityumAccessibilityService.isConnected.collectAsState()
 
     var hasMic by remember { mutableStateOf(checkPerm(context, Manifest.permission.RECORD_AUDIO)) }
     var memoryDraft by remember(settings.customMemory) { mutableStateOf(settings.customMemory) }
@@ -96,15 +91,6 @@ fun SettingsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
-                PermissionRow(
-                    icon = Icons.Default.AccessibilityNew,
-                    title = "Erişilebilirlik (Ekran ve Gemini Gönderimi)",
-                    granted = a11yConnected,
-                    actionLabel = "Ayar",
-                    onAction = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                )
-            }
             item {
                 PermissionRow(
                     icon = Icons.Default.Mic,

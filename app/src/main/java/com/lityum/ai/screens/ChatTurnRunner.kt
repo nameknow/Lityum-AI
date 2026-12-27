@@ -70,11 +70,6 @@ internal fun launchAssistantTurn(
                             it.copy(webSources = ev.sources)
                         }
                     }
-                    is AgentEvent.GeminiHandoffReady -> {
-                        container.chatRepository.updateMessage(convoId, assistantId, persistToDisk = true) {
-                            it.copy(geminiHandoff = ev.draft)
-                        }
-                    }
                     is AgentEvent.Done -> container.chatRepository.updateMessage(convoId, assistantId, persistToDisk = true) {
                         it.copy(
                             text = ev.finalText,
@@ -86,7 +81,6 @@ internal fun launchAssistantTurn(
                             inputTokens = ev.inputTokens.takeIf { n -> n > 0 },
                             outputTokens = ev.outputTokens.takeIf { n -> n > 0 },
                             cachedTokens = ev.cachedTokens.takeIf { n -> n > 0 },
-                            geminiHandoff = ev.geminiHandoff ?: it.geminiHandoff,
                             webSources = ev.webSources.ifEmpty { it.webSources }
                         )
                     }
@@ -102,24 +96,5 @@ internal fun launchAssistantTurn(
             onToolStatus(null)
             onFinished()
         }
-    }
-}
-
-internal fun launchGeminiHandoff(
-    scope: CoroutineScope,
-    container: AppContainer,
-    convoId: String,
-    message: ChatMessage,
-    onSendingChanged: (String?) -> Unit
-) {
-    val draft = message.geminiHandoff ?: return
-    onSendingChanged(message.id)
-    scope.launch {
-        val result = container.geminiBridgeTool.executeDraft(draft)
-        val nextStatus = if (result.isError) "FAILED" else "SENT"
-        container.chatRepository.updateMessage(convoId, message.id, persistToDisk = true) {
-            it.copy(geminiHandoff = draft.copy(status = nextStatus, resultNote = result.output))
-        }
-        onSendingChanged(null)
     }
 }

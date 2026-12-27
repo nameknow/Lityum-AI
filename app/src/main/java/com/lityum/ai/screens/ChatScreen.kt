@@ -82,7 +82,6 @@ fun ChatScreen(
     var editingMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var editDraftText by remember { mutableStateOf("") }
     var retryWithModelTarget by remember { mutableStateOf<ChatMessage?>(null) }
-    var sendingGeminiMessageId by remember { mutableStateOf<String?>(null) }
     var isListening by remember { mutableStateOf(false) }
     var streamingMessageId by remember { mutableStateOf<String?>(null) }
     var toolStatus by remember { mutableStateOf<String?>(null) }
@@ -213,24 +212,13 @@ fun ChatScreen(
                         isStreaming = msg.id == streamingMessageId,
                         thinkingEnabled = settings.thinkingEffort != ThinkingEffort.OFF,
                         isBusy = streamingMessageId != null,
-                        isSendingGemini = sendingGeminiMessageId == msg.id,
                         onImageClick = { viewerAttachment = it },
                         onEditUserMessage = { target ->
                             editingMessage = target
                             editDraftText = target.text
                         },
                         onRegenerate = { target -> regenerateMessage(target) },
-                        onTryOtherModel = { target -> retryWithModelTarget = target },
-                        onApproveGeminiHandoff = { target ->
-                            launchGeminiHandoff(scope, container, activeConvoId, target) { sendingGeminiMessageId = it }
-                        },
-                        onCancelGeminiHandoff = { target ->
-                            target.geminiHandoff?.let { draft ->
-                                container.chatRepository.updateMessage(activeConvoId, target.id, persistToDisk = true) {
-                                    it.copy(geminiHandoff = draft.copy(status = "CANCELLED"))
-                                }
-                            }
-                        }
+                        onTryOtherModel = { target -> retryWithModelTarget = target }
                     )
                 }
             }
