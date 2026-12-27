@@ -73,7 +73,7 @@ class McpRepository(
     fun updateCachedTools(id: String, tools: List<McpToolInfo>): McpServerConfig? = synchronized(lock) {
         val current = _servers.value.toMutableList()
         val idx = current.indexOfFirst { it.id == id }
-        if (idx < 0) return null
+        if (idx < 0) return@synchronized null
         val updated = current[idx].copy(
             cachedTools = tools,
             lastConnectedAtMs = System.currentTimeMillis()
@@ -86,7 +86,7 @@ class McpRepository(
     fun setEnabled(id: String, enabled: Boolean): McpServerConfig? = synchronized(lock) {
         val current = _servers.value.toMutableList()
         val idx = current.indexOfFirst { it.id == id }
-        if (idx < 0) return null
+        if (idx < 0) return@synchronized null
         val updated = current[idx].copy(enabled = enabled)
         current[idx] = updated
         persistAndPublish(current)
@@ -96,7 +96,7 @@ class McpRepository(
     fun delete(id: String): Boolean = synchronized(lock) {
         val current = _servers.value.toMutableList()
         val removed = current.removeAll { it.id == id }
-        if (!removed) return false
+        if (!removed) return@synchronized false
         vault.deleteSecret(tokenAliasFor(id))
         persistAndPublish(current)
         true

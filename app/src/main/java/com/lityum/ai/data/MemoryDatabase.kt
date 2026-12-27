@@ -136,7 +136,7 @@ class MemoryDatabase(context: Context) :
 
     fun supersedeMemory(idOrTopicKey: String): Boolean = synchronized(lock) {
         val db = writableDatabase
-        val target = MemoryDatabaseSchema.findMemory(db, idOrTopicKey, activeOnly = true) ?: return false
+        val target = MemoryDatabaseSchema.findMemory(db, idOrTopicKey, activeOnly = true) ?: return@synchronized false
         val now = System.currentTimeMillis()
         val cv = ContentValues().apply {
             put("superseded_at_ms", now)
@@ -172,7 +172,7 @@ class MemoryDatabase(context: Context) :
     fun searchMemories(query: String, limit: Int = 6): List<MemoryItem> = synchronized(lock) {
         val safeLimit = limit.coerceIn(1, 50)
         val ftsQuery = MemoryQuerySanitizer.toSafeFtsQuery(query)
-        if (ftsQuery.isEmpty()) return emptyList()
+        if (ftsQuery.isEmpty()) return@synchronized emptyList()
         val db = readableDatabase
 
         if (hasMemoryFts) {
@@ -188,9 +188,9 @@ class MemoryDatabase(context: Context) :
                 """.trimIndent()
                 db.rawQuery(sql, arrayOf(ftsQuery, safeLimit.toString())).use(MemoryDatabaseSchema::readMemories)
             }.getOrNull()
-            if (ftsResults != null) return ftsResults
+            if (ftsResults != null) return@synchronized ftsResults
         }
-        return MemoryDatabaseSchema.searchMemoriesLike(db, query, safeLimit)
+        MemoryDatabaseSchema.searchMemoriesLike(db, query, safeLimit)
     }
 
     fun indexMessage(
@@ -214,7 +214,7 @@ class MemoryDatabase(context: Context) :
         text: String,
         timestampMs: Long
     ) = synchronized(lock) {
-        if (text.isBlank()) return
+        if (text.isBlank()) return@synchronized
         val db = writableDatabase
         val cv = ContentValues().apply {
             put("message_id", messageId)
@@ -242,11 +242,11 @@ class MemoryDatabase(context: Context) :
     }
 
     fun syncConversationsIfEmpty(conversations: List<Conversation>) = synchronized(lock) {
-        if (conversations.isEmpty()) return
+        if (conversations.isEmpty()) return@synchronized
         val db = writableDatabase
         val count = db.rawQuery("SELECT COUNT(*) FROM $TABLE_CHAT_FALLBACK", null)
             .use { if (it.moveToFirst()) it.getLong(0) else 0L }
-        if (count > 0L) return
+        if (count > 0L) return@synchronized
 
         db.beginTransaction()
         try {
@@ -275,7 +275,7 @@ class MemoryDatabase(context: Context) :
     fun searchChats(query: String, limit: Int = 6): List<ChatSearchHit> = synchronized(lock) {
         val safeLimit = limit.coerceIn(1, 50)
         val ftsQuery = MemoryQuerySanitizer.toSafeFtsQuery(query)
-        if (ftsQuery.isEmpty()) return emptyList()
+        if (ftsQuery.isEmpty()) return@synchronized emptyList()
         val db = readableDatabase
 
         if (hasChatFts) {
@@ -290,9 +290,9 @@ class MemoryDatabase(context: Context) :
                 """.trimIndent()
                 db.rawQuery(sql, arrayOf(ftsQuery, safeLimit.toString())).use(MemoryDatabaseSchema::readChatHits)
             }.getOrNull()
-            if (ftsHits != null) return ftsHits
+            if (ftsHits != null) return@synchronized ftsHits
         }
-        return MemoryDatabaseSchema.searchChatsLike(db, query, safeLimit)
+        MemoryDatabaseSchema.searchChatsLike(db, query, safeLimit)
     }
 
     private fun refreshActiveMemoriesLocked(db: SQLiteDatabase) {
