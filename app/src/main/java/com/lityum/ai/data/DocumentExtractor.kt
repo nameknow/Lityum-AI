@@ -130,7 +130,7 @@ object DocumentExtractor {
                     val n = input.read(buf)
                     if (n <= 0) break
                     total += n
-                    if (total > MAX_FILE_BYTES) return false
+                    if (total > MAX_FILE_BYTES) return@runCatching false
                     output.write(buf, 0, n)
                 }
                 total > 0L
@@ -217,7 +217,7 @@ object DocumentExtractor {
             while (true) {
                 val n = zis.read(buf)
                 if (n <= 0) break
-                if (baos.size() + n > maxBytes) return null
+                if (baos.size() + n > maxBytes) return@runCatching null
                 baos.write(buf, 0, n)
             }
             baos.toByteArray()
@@ -326,7 +326,7 @@ object DocumentExtractor {
     private fun renderPdfFirstPage(pdfFile: File, outDir: File): String? = runCatching {
         ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
             PdfRenderer(pfd).use { renderer ->
-                if (renderer.pageCount <= 0) return null
+                if (renderer.pageCount <= 0) return@runCatching null
                 renderer.openPage(0).use { page ->
                     val scale = (MAX_PREVIEW_WIDTH.toFloat() / page.width.coerceAtLeast(1)).coerceAtMost(2f)
                     val w = (page.width * scale).toInt().coerceAtLeast(1)
