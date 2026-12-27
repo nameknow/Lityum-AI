@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -30,6 +31,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +48,7 @@ import com.lityum.ai.components.ClaudeColors
 import com.lityum.ai.components.GeminiHandoffCard
 import com.lityum.ai.components.MarkdownContent
 import com.lityum.ai.components.ThinkingCard
+import com.lityum.ai.components.WebSourcesBar
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.ChatMessage
 import com.lityum.ai.data.MessageRole
@@ -66,6 +72,7 @@ fun ChatMessageBubble(
 ) {
     val context = LocalContext.current
     val isUser = message.role == MessageRole.USER
+    var showUserActions by remember(message.id) { mutableStateOf(false) }
 
     Box(
         modifier = modifier.fillMaxWidth(),
@@ -74,7 +81,7 @@ fun ChatMessageBubble(
         Column(
             modifier = if (isUser) Modifier.widthIn(max = 310.dp) else Modifier.fillMaxWidth(),
             horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (!isUser && (!message.thinkingText.isNullOrBlank() || (isStreaming && thinkingEnabled && message.text.isEmpty()))) {
                 ThinkingCard(
@@ -133,15 +140,21 @@ fun ChatMessageBubble(
                 if (isUser || message.isError) {
                     val containerColor = if (message.isError) ClaudeColors.DangerBg else ClaudeColors.SurfaceElevated
                     val borderColor = if (message.isError) ClaudeColors.Danger.copy(alpha = 0.5f) else ClaudeColors.BorderSubtle
+                    val bubbleShape = RoundedCornerShape(
+                        topStart = 20.dp,
+                        topEnd = 20.dp,
+                        bottomStart = if (isUser) 20.dp else 6.dp,
+                        bottomEnd = if (isUser) 6.dp else 20.dp
+                    )
                     Surface(
-                        shape = RoundedCornerShape(
-                            topStart = 20.dp,
-                            topEnd = 20.dp,
-                            bottomStart = if (isUser) 20.dp else 6.dp,
-                            bottomEnd = if (isUser) 6.dp else 20.dp
-                        ),
+                        shape = bubbleShape,
                         color = containerColor,
-                        border = BorderStroke(1.dp, borderColor)
+                        border = BorderStroke(1.dp, borderColor),
+                        modifier = if (isUser && !isBusy) {
+                            Modifier.clip(bubbleShape).clickable { showUserActions = !showUserActions }
+                        } else {
+                            Modifier
+                        }
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
@@ -180,6 +193,10 @@ fun ChatMessageBubble(
                 }
             }
 
+            if (!isUser && message.webSources.isNotEmpty()) {
+                WebSourcesBar(sources = message.webSources)
+            }
+
             message.geminiHandoff?.let { draft ->
                 GeminiHandoffCard(
                     draft = draft,
@@ -190,31 +207,39 @@ fun ChatMessageBubble(
             }
 
             if (isUser && !isBusy && message.text.isNotBlank()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    IconButton(
-                        onClick = { copyText(context, message.text) },
-                        modifier = Modifier.size(26.dp)
+                AnimatedVisibility(visible = showUserActions) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.ContentCopy,
-                            contentDescription = "Kopyala",
-                            tint = ClaudeColors.TextMuted,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { onEditUserMessage(message) },
-                        modifier = Modifier.size(26.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Düzenle",
-                            tint = ClaudeColors.TextMuted,
-                            modifier = Modifier.size(14.dp)
-                        )
+                        IconButton(
+                            onClick = {
+                                copyText(context, message.text)
+                                showUserActions = false
+                            },
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "Kopyala",
+                                tint = ClaudeColors.TextMuted,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                showUserActions = false
+                                onEditUserMessage(message)
+                            },
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Düzenle",
+                                tint = ClaudeColors.TextMuted,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                 }
             }

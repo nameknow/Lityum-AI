@@ -53,6 +53,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lityum.ai.AppContainer
 import com.lityum.ai.components.ClaudeColors
+import com.lityum.ai.components.UsageStatsCard
 import com.lityum.ai.tools.phone.LityumAccessibilityService
 
 @Composable
@@ -64,6 +65,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val settings by container.storage.settings.collectAsState()
+    val conversations by container.chatRepository.conversations.collectAsState()
     val a11yConnected by LityumAccessibilityService.isConnected.collectAsState()
 
     var hasMic by remember { mutableStateOf(checkPerm(context, Manifest.permission.RECORD_AUDIO)) }
@@ -111,6 +113,10 @@ fun SettingsScreen(
                     actionLabel = "İzin Ver",
                     onAction = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
                 )
+            }
+
+            item {
+                UsageStatsCard(conversations = conversations)
             }
 
             item {

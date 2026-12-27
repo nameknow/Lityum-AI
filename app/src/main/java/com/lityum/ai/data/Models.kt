@@ -76,6 +76,13 @@ data class ChatAttachment(
 )
 
 @Serializable
+data class WebSource(
+    val title: String,
+    val url: String,
+    val domain: String = ""
+)
+
+@Serializable
 data class GeminiHandoffDraft(
     val prompt: String,
     val targetMode: String = "",
@@ -99,7 +106,8 @@ data class ChatMessage(
     val inputTokens: Int? = null,
     val outputTokens: Int? = null,
     val cachedTokens: Int? = null,
-    val geminiHandoff: GeminiHandoffDraft? = null
+    val geminiHandoff: GeminiHandoffDraft? = null,
+    val webSources: List<WebSource> = emptyList()
 )
 
 @Serializable

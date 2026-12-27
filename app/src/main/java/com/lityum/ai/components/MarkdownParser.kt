@@ -2,12 +2,15 @@ package com.lityum.ai.components
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.sp
 
 internal sealed interface MdBlock {
@@ -106,6 +109,13 @@ internal fun parseMarkdownBlocks(raw: String): List<MdBlock> {
 private fun splitTableRow(row: String): List<String> =
     row.trim().removePrefix("|").removeSuffix("|").split("|").map { it.trim() }
 
+private val LINK_STYLES = TextLinkStyles(
+    style = SpanStyle(
+        color = ClaudeColors.AccentText,
+        textDecoration = TextDecoration.Underline
+    )
+)
+
 internal fun parseInlineMarkdown(text: String): AnnotatedString = buildAnnotatedString {
     var idx = 0
     while (idx < text.length) {
@@ -165,13 +175,31 @@ internal fun parseInlineMarkdown(text: String): AnnotatedString = buildAnnotated
                 val closeBracket = text.indexOf("](", idx + 1)
                 val closeParen = if (closeBracket > 0) text.indexOf(')', closeBracket + 2) else -1
                 if (closeBracket > idx + 1 && closeParen > closeBracket + 2) {
-                    pushStyle(SpanStyle(color = ClaudeColors.AccentText, textDecoration = TextDecoration.Underline))
-                    append(text.substring(idx + 1, closeBracket))
-                    pop()
+                    val label = text.substring(idx + 1, closeBracket)
+                    val url = text.substring(closeBracket + 2, closeParen).trim()
+                    if (url.startsWith("http://") || url.startsWith("https://")) {
+                        withLink(LinkAnnotation.Url(url = url, styles = LINK_STYLES)) {
+                            append(label)
+                        }
+                    } else {
+                        pushStyle(SpanStyle(color = ClaudeColors.AccentText, textDecoration = TextDecoration.Underline))
+                        append(label)
+                        pop()
+                    }
                     idx = closeParen + 1
                 } else {
                     append('['); idx++
                 }
+            }
+            text.startsWith("https://", idx) || text.startsWith("http://", idx) -> {
+                var end = idx
+                while (end < text.length && !text[end].isWhitespace() && text[end] !in ")]}>\"'") end++
+                while (end > idx && text[end - 1] in ".,;:!?") end--
+                val url = text.substring(idx, end)
+                withLink(LinkAnnotation.Url(url = url, styles = LINK_STYLES)) {
+                    append(url)
+                }
+                idx = end
             }
             else -> {
                 append(text[idx])

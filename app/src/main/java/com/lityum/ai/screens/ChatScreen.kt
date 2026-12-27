@@ -159,6 +159,11 @@ fun ChatScreen(
                                 it.copy(attachments = genAtts.toList())
                             }
                         }
+                        is AgentEvent.WebSourcesFound -> {
+                            container.chatRepository.updateMessage(convoId, assistantId, persistToDisk = false) {
+                                it.copy(webSources = ev.sources)
+                            }
+                        }
                         is AgentEvent.GeminiHandoffReady -> {
                             container.chatRepository.updateMessage(convoId, assistantId, persistToDisk = true) {
                                 it.copy(geminiHandoff = ev.draft)
@@ -175,7 +180,8 @@ fun ChatScreen(
                                 inputTokens = ev.inputTokens.takeIf { n -> n > 0 },
                                 outputTokens = ev.outputTokens.takeIf { n -> n > 0 },
                                 cachedTokens = ev.cachedTokens.takeIf { n -> n > 0 },
-                                geminiHandoff = ev.geminiHandoff ?: it.geminiHandoff
+                                geminiHandoff = ev.geminiHandoff ?: it.geminiHandoff,
+                                webSources = ev.webSources.ifEmpty { it.webSources }
                             )
                         }
                         is AgentEvent.Error -> container.chatRepository.updateMessage(convoId, assistantId, persistToDisk = true) {

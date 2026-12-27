@@ -7,6 +7,7 @@ import com.lityum.ai.data.ChatMessage
 import com.lityum.ai.data.GeminiHandoffDraft
 import com.lityum.ai.data.MessageRole
 import com.lityum.ai.data.ProviderId
+import com.lityum.ai.data.WebSource
 import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.ToolInvocation
 import com.lityum.ai.tools.phone.LityumAccessibilityService
@@ -25,6 +26,7 @@ sealed interface AgentEvent {
     data class TextDelta(val text: String) : AgentEvent
     data class ToolProgress(val toolName: String, val status: String) : AgentEvent
     data class ImageAttached(val attachment: ChatAttachment) : AgentEvent
+    data class WebSourcesFound(val sources: List<WebSource>) : AgentEvent
     data class GeminiHandoffReady(val draft: GeminiHandoffDraft) : AgentEvent
     data class Done(
         val finalText: String,
@@ -33,7 +35,8 @@ sealed interface AgentEvent {
         val inputTokens: Int = 0,
         val outputTokens: Int = 0,
         val cachedTokens: Int = 0,
-        val geminiHandoff: GeminiHandoffDraft? = null
+        val geminiHandoff: GeminiHandoffDraft? = null,
+        val webSources: List<WebSource> = emptyList()
     ) : AgentEvent
     data class Error(val message: String) : AgentEvent
 }
@@ -72,6 +75,7 @@ class AgentLoop(
         val fullText = StringBuilder()
         val fullThinking = StringBuilder()
         val attachments = mutableListOf<ChatAttachment>()
+        val collectedSources = LinkedHashMap<String, WebSource>()
         var pendingGeminiHandoff: GeminiHandoffDraft? = null
         var totalInputTokens = 0
         var totalOutputTokens = 0
@@ -154,7 +158,8 @@ class AgentLoop(
                         inputTokens = totalInputTokens,
                         outputTokens = totalOutputTokens,
                         cachedTokens = totalCachedTokens,
-                        geminiHandoff = pendingGeminiHandoff
+                        geminiHandoff = pendingGeminiHandoff,
+                        webSources = collectedSources.values.take(8)
                     )
                 )
                 return@flow
@@ -251,6 +256,10 @@ class AgentLoop(
                         continue
                     }
 
+                if (result.webSources.isNotEmpty()) {
+                    result.webSources.forEach { src -> collectedSources.putIfAbsent(src.url, src) }
+                    emit(AgentEvent.WebSourcesFound(collectedSources.values.take(8)))
+                }
                 result.generatedImagePath?.let { path ->
                     val att = ChatAttachment(localPath = path, mimeType = mimeForPath(path), isAiGenerated = true)
                     attachments.add(att)
@@ -294,7 +303,8 @@ class AgentLoop(
                 inputTokens = totalInputTokens,
                 outputTokens = totalOutputTokens,
                 cachedTokens = totalCachedTokens,
-                geminiHandoff = pendingGeminiHandoff
+                geminiHandoff = pendingGeminiHandoff,
+                webSources = collectedSources.values.take(8)
             )
         )
     }.flowOn(Dispatchers.IO)

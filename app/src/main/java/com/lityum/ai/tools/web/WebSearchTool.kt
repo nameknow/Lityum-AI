@@ -1,6 +1,8 @@
 package com.lityum.ai.tools.web
 
+import android.net.Uri
 import android.text.Html
+import com.lityum.ai.data.WebSource
 import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.ToolExecutionResult
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +60,7 @@ Returns: Numbered search results (title, URL, snippet) plus extracted readable p
         val sb = StringBuilder()
         var successCount = 0
         val errors = mutableListOf<String>()
+        val collectedSources = LinkedHashMap<String, WebSource>()
 
         for (query in queries) {
             runCatching { searchDuckDuckGo(query) }
@@ -73,6 +76,14 @@ Returns: Numbered search results (title, URL, snippet) plus extracted readable p
                             if (hit.snippet.isNotBlank()) {
                                 sb.append("   Ozet: ").append(hit.snippet).append('\n')
                             }
+                            collectedSources.putIfAbsent(
+                                hit.url,
+                                WebSource(
+                                    title = hit.title.ifBlank { extractDomain(hit.url) },
+                                    url = hit.url,
+                                    domain = extractDomain(hit.url)
+                                )
+                            )
                         }
                         sb.append('\n')
                     }
@@ -88,6 +99,8 @@ Returns: Numbered search results (title, URL, snippet) plus extracted readable p
                     successCount++
                     sb.append("## Sayfa Icerigi: ").append(targetUrl).append('\n')
                     sb.append(text).append("\n\n")
+                    val domain = extractDomain(targetUrl)
+                    collectedSources.putIfAbsent(targetUrl, WebSource(title = domain, url = targetUrl, domain = domain))
                 }
                 .onFailure { err ->
                     errors.add("'$targetUrl' okunamadi: ${err.message}")
@@ -106,8 +119,19 @@ Returns: Numbered search results (title, URL, snippet) plus extracted readable p
         if (errors.isNotEmpty()) {
             sb.append("Not: ").append(errors.joinToString("; "))
         }
-        ToolExecutionResult("", name, sb.toString().trim(), isError = false)
+        ToolExecutionResult(
+            invocationId = "",
+            toolName = name,
+            output = sb.toString().trim(),
+            webSources = collectedSources.values.take(8),
+            isError = false
+        )
     }
+
+    private fun extractDomain(url: String): String =
+        runCatching { Uri.parse(url).host?.removePrefix("www.").orEmpty() }
+            .getOrDefault("")
+            .ifBlank { url.removePrefix("https://").removePrefix("http://").substringBefore("/") }
 
     private fun searchDuckDuckGo(query: String): List<SearchHit> {
         val encoded = URLEncoder.encode(query, "UTF-8")
