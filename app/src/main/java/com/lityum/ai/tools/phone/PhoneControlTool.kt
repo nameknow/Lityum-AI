@@ -39,78 +39,77 @@ Parameters (JSON):
             ?: return@withContext ToolExecutionResult(
                 invocationId = "",
                 toolName = name,
-                output = "Hata: Lityum Erisilebilirlik Servisi aktif degil. Ayarlar sekmesinden Erisilebilirlik iznini acin.",
+                output = "Hata: Lityum Erişilebilirlik Servisi aktif değil. Ayarlar sekmesinden Erişilebilirlik iznini açın.",
                 isError = true
             )
 
         val obj = runCatching { json.parseToJsonElement(argumentsJson).jsonObject }.getOrNull()
-            ?: return@withContext ToolExecutionResult("", name, "Hata: Gecersiz JSON parametreleri.", isError = true)
+            ?: return@withContext ToolExecutionResult("", name, "Hata: Geçersiz JSON parametreleri.", isError = true)
 
         val action = obj["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val activePackage = LityumAccessibilityService.currentPackageName.value
+        val guardDecision = PhoneActionGuard.check(action, activePackage)
+        if (!guardDecision.allowed) {
+            return@withContext ToolExecutionResult(
+                invocationId = "",
+                toolName = name,
+                output = guardDecision.reason ?: "Güvenlik nedeniyle engellendi.",
+                isError = true
+            )
+        }
+
         when (action) {
             "read_screen" -> {
                 val forceFull = obj["force_full"]?.jsonPrimitive?.booleanOrNull == true
                 val (pruned, formatted) = service.readScreen(forceFull)
-                val visionFile = if (pruned.interactiveCount < 3) {
-                    captureFallbackScreenshot(service)
-                } else {
-                    null
-                }
+                val visionFile = if (pruned.interactiveCount < 3) captureFallbackScreenshot(service) else null
                 val note = if (visionFile != null) {
-                    "\n[Dusuk etkilesimli dugum (${pruned.interactiveCount} < 3): gorsel analiz icin dusuk cozunurluklu ekran goruntusu eklendi.]"
-                } else {
-                    ""
-                }
-                ToolExecutionResult(
-                    invocationId = "",
-                    toolName = name,
-                    output = formatted + note,
-                    visionImagePath = visionFile?.absolutePath,
-                    isError = false
-                )
+                    "\n[Düşük etkileşimli düğüm (${pruned.interactiveCount} < 3): görsel analiz için düşük çözünürlüklü ekran görüntüsü eklendi.]"
+                } else ""
+                ToolExecutionResult("", name, formatted + note, visionImagePath = visionFile?.absolutePath, isError = false)
             }
             "tap" -> {
                 val nodeId = obj["node_id"]?.jsonPrimitive?.intOrNull
-                    ?: return@withContext ToolExecutionResult("", name, "Hata: tap icin node_id gerekli.", isError = true)
+                    ?: return@withContext ToolExecutionResult("", name, "Hata: tap için node_id gerekli.", isError = true)
                 val ok = service.tapNode(nodeId)
                 delay(250)
                 val (_, formatted) = service.readScreen(forceFull = false)
-                ToolExecutionResult("", name, "tap([$nodeId]): ${if (ok) "OK" else "Basarisiz"}\n$formatted", isError = !ok)
+                ToolExecutionResult("", name, "tap([$nodeId]): ${if (ok) "OK" else "Başarısız"}\n$formatted", isError = !ok)
             }
             "tap_xy" -> {
                 val x = obj["x"]?.jsonPrimitive?.intOrNull
                 val y = obj["y"]?.jsonPrimitive?.intOrNull
                 if (x == null || y == null) {
-                    return@withContext ToolExecutionResult("", name, "Hata: tap_xy icin x ve y gerekli.", isError = true)
+                    return@withContext ToolExecutionResult("", name, "Hata: tap_xy için x ve y gerekli.", isError = true)
                 }
                 val ok = service.tapCoordinates(x, y)
                 delay(250)
                 val (_, formatted) = service.readScreen(forceFull = false)
-                ToolExecutionResult("", name, "tap_xy($x,$y): ${if (ok) "OK" else "Basarisiz"}\n$formatted", isError = !ok)
+                ToolExecutionResult("", name, "tap_xy($x,$y): ${if (ok) "OK" else "Başarısız"}\n$formatted", isError = !ok)
             }
             "type" -> {
                 val nodeId = obj["node_id"]?.jsonPrimitive?.intOrNull
                 val text = obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val ok = service.typeText(nodeId, text)
                 delay(200)
-                ToolExecutionResult("", name, "type: ${if (ok) "OK" else "Yazilabilir alan bulunamadi"}", isError = !ok)
+                ToolExecutionResult("", name, "type: ${if (ok) "OK" else "Yazılabilir alan bulunamadı"}", isError = !ok)
             }
             "scroll" -> {
                 val dir = obj["direction"]?.jsonPrimitive?.contentOrNull ?: "down"
                 val ok = service.scroll(dir)
                 delay(300)
                 val (_, formatted) = service.readScreen(forceFull = false)
-                ToolExecutionResult("", name, "scroll($dir): ${if (ok) "OK" else "Basarisiz"}\n$formatted", isError = !ok)
+                ToolExecutionResult("", name, "scroll($dir): ${if (ok) "OK" else "Başarısız"}\n$formatted", isError = !ok)
             }
             "back" -> {
                 val ok = service.pressBack()
                 delay(250)
                 val (_, formatted) = service.readScreen(forceFull = false)
-                ToolExecutionResult("", name, "back: ${if (ok) "OK" else "Basarisiz"}\n$formatted", isError = !ok)
+                ToolExecutionResult("", name, "back: ${if (ok) "OK" else "Başarısız"}\n$formatted", isError = !ok)
             }
             "home" -> {
                 val ok = service.pressHome()
-                ToolExecutionResult("", name, "home: ${if (ok) "OK" else "Basarisiz"}", isError = !ok)
+                ToolExecutionResult("", name, "home: ${if (ok) "OK" else "Başarısız"}", isError = !ok)
             }
             "launch_app" -> {
                 val pkg = obj["package_name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
@@ -119,14 +118,14 @@ Parameters (JSON):
                 }
                 val ok = service.launchApp(pkg)
                 if (ok) delay(600)
-                ToolExecutionResult("", name, "launch_app($pkg): ${if (ok) "OK" else "Uygulama bulunamadi"}", isError = !ok)
+                ToolExecutionResult("", name, "launch_app($pkg): ${if (ok) "OK" else "Uygulama bulunamadı"}", isError = !ok)
             }
             "screenshot" -> {
                 val file = captureFallbackScreenshot(service)
                 if (file != null) {
-                    ToolExecutionResult("", name, "Ekran goruntusu yakalandi ve modele eklendi.", visionImagePath = file.absolutePath, isError = false)
+                    ToolExecutionResult("", name, "Ekran görüntüsü yakalandı ve modele eklendi.", visionImagePath = file.absolutePath, isError = false)
                 } else {
-                    ToolExecutionResult("", name, "Hata: Ekran goruntusu yakalanamadi (API 30+ ve izin gerekir).", isError = true)
+                    ToolExecutionResult("", name, "Hata: Ekran görüntüsü yakalanamadı (API 30+ ve izin gerekir).", isError = true)
                 }
             }
             else -> ToolExecutionResult("", name, "Hata: Bilinmeyen action '$action'.", isError = true)

@@ -5,8 +5,8 @@ import com.lityum.ai.data.AppStorage
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.ChatMessage
 import com.lityum.ai.data.GeminiHandoffDraft
-import com.lityum.ai.data.MessageRole
 import com.lityum.ai.data.ProviderId
+import com.lityum.ai.data.SkillRepository
 import com.lityum.ai.data.WebSource
 import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.ToolInvocation
@@ -16,10 +16,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 sealed interface AgentEvent {
     data class ThinkingDelta(val text: String) : AgentEvent
@@ -46,10 +42,9 @@ class AgentLoop(
     private val geminiClient: GeminiClient,
     private val anthropicClient: AnthropicClient,
     private val openAiCompatClient: OpenAiCompatClient,
-    private val tools: Map<String, LityumTool>
+    private val tools: Map<String, LityumTool>,
+    private val skillRepository: SkillRepository
 ) {
-    private val json = Json { ignoreUnknownKeys = true }
-
     fun runTurn(
         profile: ApiProfile,
         history: List<ChatMessage>
@@ -65,12 +60,13 @@ class AgentLoop(
         val staticPrefix = PromptCacheBuilder.buildStaticSystemPrefix()
         val dynamicSuffix = PromptCacheBuilder.buildDynamicContextSuffix(
             customMemory = currentSettings.customMemory,
-            activeAppPackage = LityumAccessibilityService.currentPackageName.value
+            activeAppPackage = LityumAccessibilityService.currentPackageName.value,
+            enabledSkills = skillRepository.enabledSkills()
         )
         val toolSpecs = PromptCacheBuilder.buildCompactToolSpecs(
             webSearchEnabled = currentSettings.webSearchEnabled
         )
-        val llmMessages = convertHistory(history).toMutableList()
+        val llmMessages = AgentHistoryBuilder.convertHistory(history).toMutableList()
 
         val fullText = StringBuilder()
         val fullThinking = StringBuilder()
@@ -114,9 +110,7 @@ class AgentLoop(
                             fullText.append(event.text)
                             emit(AgentEvent.TextDelta(event.text))
                         }
-                        is LlmStreamEvent.ToolCallReady -> {
-                            pendingCalls.add(event.invocation)
-                        }
+                        is LlmStreamEvent.ToolCallReady -> pendingCalls.add(event.invocation)
                         is LlmStreamEvent.InlineImageReceived -> {
                             val saved = storage.saveImageBytes(event.bytes, event.mimeType, prefix = "gem_inline")
                             val attachment = ChatAttachment(saved.absolutePath, event.mimeType, isAiGenerated = true)
@@ -129,9 +123,7 @@ class AgentLoop(
                             stepCached = maxOf(stepCached, event.cachedInputTokens)
                         }
                         is LlmStreamEvent.Completed -> Unit
-                        is LlmStreamEvent.Error -> {
-                            streamError = event.message
-                        }
+                        is LlmStreamEvent.Error -> streamError = event.message
                     }
                 }
             } catch (e: CancellationException) {
@@ -178,41 +170,20 @@ class AgentLoop(
             for (call in pendingCalls) {
                 if (call.name == "load_tool_guide") {
                     emit(AgentEvent.ToolProgress(call.name, "Araç kılavuzu yükleniyor..."))
-                    val guideText = resolveToolGuide(call.argumentsJson)
-                    llmMessages.add(
-                        LlmMessage(
-                            role = LlmRole.TOOL,
-                            text = guideText,
-                            toolCallId = call.id,
-                            toolName = call.name
-                        )
-                    )
+                    val guideText = AgentHistoryBuilder.resolveToolGuide(call.argumentsJson, tools)
+                    llmMessages.add(LlmMessage(LlmRole.TOOL, guideText, toolCallId = call.id, toolName = call.name))
                     continue
                 }
 
                 if (call.name == "web_search" && !currentSettings.webSearchEnabled) {
-                    llmMessages.add(
-                        LlmMessage(
-                            role = LlmRole.TOOL,
-                            text = "Web araması kullanıcı tarafından kapatıldı.",
-                            toolCallId = call.id,
-                            toolName = call.name
-                        )
-                    )
+                    llmMessages.add(LlmMessage(LlmRole.TOOL, "Web araması kullanıcı tarafından kapatıldı.", toolCallId = call.id, toolName = call.name))
                     continue
                 }
 
                 if (call.name == "gemini_bridge") {
-                    val draft = parseGeminiDraft(call.argumentsJson)
+                    val draft = AgentHistoryBuilder.parseGeminiDraft(call.argumentsJson)
                     if (draft == null) {
-                        llmMessages.add(
-                            LlmMessage(
-                                role = LlmRole.TOOL,
-                                text = "Hata: prompt boş olamaz.",
-                                toolCallId = call.id,
-                                toolName = call.name
-                            )
-                        )
+                        llmMessages.add(LlmMessage(LlmRole.TOOL, "Hata: prompt boş olamaz.", toolCallId = call.id, toolName = call.name))
                     } else {
                         pendingGeminiHandoff = draft
                         emit(AgentEvent.GeminiHandoffReady(draft))
@@ -230,54 +201,30 @@ class AgentLoop(
 
                 val tool = tools[call.name]
                 if (tool == null) {
-                    llmMessages.add(
-                        LlmMessage(
-                            role = LlmRole.TOOL,
-                            text = "Hata: '${call.name}' adında bir araç bulunamadı.",
-                            toolCallId = call.id,
-                            toolName = call.name
-                        )
-                    )
+                    llmMessages.add(LlmMessage(LlmRole.TOOL, "Hata: '${call.name}' adında bir araç bulunamadı.", toolCallId = call.id, toolName = call.name))
                     continue
                 }
 
-                emit(AgentEvent.ToolProgress(call.name, toolLabel(call.name)))
-                val result = runCatching { tool.execute(call.argumentsJson) }
-                    .getOrElse { err ->
-                        emit(AgentEvent.ToolProgress(call.name, "Araç hatası"))
-                        llmMessages.add(
-                            LlmMessage(
-                                role = LlmRole.TOOL,
-                                text = "Araç çalıştırma hatası: ${err.message}",
-                                toolCallId = call.id,
-                                toolName = call.name
-                            )
-                        )
-                        continue
-                    }
+                emit(AgentEvent.ToolProgress(call.name, AgentHistoryBuilder.toolLabel(call.name)))
+                val result = runCatching { tool.execute(call.argumentsJson) }.getOrElse { err ->
+                    emit(AgentEvent.ToolProgress(call.name, "Araç hatası"))
+                    llmMessages.add(LlmMessage(LlmRole.TOOL, "Araç çalıştırma hatası: ${err.message}", toolCallId = call.id, toolName = call.name))
+                    continue
+                }
 
                 if (result.webSources.isNotEmpty()) {
                     result.webSources.forEach { src -> collectedSources.putIfAbsent(src.url, src) }
                     emit(AgentEvent.WebSourcesFound(collectedSources.values.take(8)))
                 }
                 result.generatedImagePath?.let { path ->
-                    val att = ChatAttachment(localPath = path, mimeType = mimeForPath(path), isAiGenerated = true)
+                    val att = ChatAttachment(localPath = path, mimeType = AgentHistoryBuilder.mimeForPath(path), isAiGenerated = true)
                     attachments.add(att)
                     emit(AgentEvent.ImageAttached(att))
                 }
                 result.visionImagePath?.let { path ->
-                    PromptCacheBuilder.encodeImageForLlm(path, maxDim = 512)?.let { img ->
-                        visionFallbacks.add(img)
-                    }
+                    PromptCacheBuilder.encodeImageForLlm(path, maxDim = 512)?.let { visionFallbacks.add(it) }
                 }
-                llmMessages.add(
-                    LlmMessage(
-                        role = LlmRole.TOOL,
-                        text = result.output,
-                        toolCallId = call.id,
-                        toolName = call.name
-                    )
-                )
+                llmMessages.add(LlmMessage(LlmRole.TOOL, result.output, toolCallId = call.id, toolName = call.name))
             }
 
             if (visionFallbacks.isNotEmpty()) {
@@ -309,60 +256,11 @@ class AgentLoop(
         )
     }.flowOn(Dispatchers.IO)
 
-    private fun parseGeminiDraft(argsJson: String): GeminiHandoffDraft? {
-        val obj = runCatching { json.parseToJsonElement(argsJson).jsonObject }.getOrNull() ?: return null
-        val prompt = obj["prompt"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        if (prompt.isEmpty()) return null
-        val mode = obj["target_mode"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        val model = obj["target_model"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        return GeminiHandoffDraft(prompt = prompt, targetMode = mode, targetModel = model)
-    }
-
-    private fun resolveToolGuide(argsJson: String): String {
-        val toolName = runCatching {
-            json.parseToJsonElement(argsJson).jsonObject["tool_name"]?.jsonPrimitive?.contentOrNull
-        }.getOrNull()?.trim().orEmpty()
-        val tool = tools[toolName]
-            ?: return "Bilinmeyen araç: '$toolName'. Mevcut araçlar: ${tools.keys.joinToString(", ")}"
-        return tool.detailedGuide
-    }
-
     private fun clientFor(provider: ProviderId): LlmProviderClient = when (provider) {
         ProviderId.GEMINI -> geminiClient
         ProviderId.ANTHROPIC -> anthropicClient
         ProviderId.OPENAI, ProviderId.DEEPSEEK, ProviderId.OPENROUTER, ProviderId.GROQ, ProviderId.HUGGINGFACE ->
             openAiCompatClient
-    }
-
-    private fun convertHistory(history: List<ChatMessage>): List<LlmMessage> =
-        history.filterNot { it.isError }.mapNotNull { msg ->
-            when (msg.role) {
-                MessageRole.USER -> {
-                    val encodedImages = msg.attachments.mapNotNull { att ->
-                        PromptCacheBuilder.encodeImageForLlm(att.localPath, att.mimeType)
-                    }
-                    LlmMessage(role = LlmRole.USER, text = msg.text, images = encodedImages)
-                }
-                MessageRole.ASSISTANT -> {
-                    if (msg.text.isBlank() && msg.attachments.isEmpty()) null
-                    else LlmMessage(role = LlmRole.ASSISTANT, text = msg.text)
-                }
-                MessageRole.TOOL -> null
-            }
-        }
-
-    private fun toolLabel(name: String): String = when (name) {
-        "web_search" -> "Web'de aranıyor..."
-        "generate_image" -> "Görsel oluşturuluyor..."
-        "phone_control" -> "Ekran kontrol ediliyor..."
-        "gemini_bridge" -> "Gemini promptu hazırlanıyor..."
-        else -> "$name çalıştırılıyor..."
-    }
-
-    private fun mimeForPath(path: String): String = when {
-        path.endsWith(".jpg", true) || path.endsWith(".jpeg", true) -> "image/jpeg"
-        path.endsWith(".webp", true) -> "image/webp"
-        else -> "image/png"
     }
 
     private companion object {

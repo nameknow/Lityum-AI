@@ -3,6 +3,7 @@ package com.lityum.ai.ai
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import com.lityum.ai.data.LityumSkill
 import com.lityum.ai.tools.StaticSystemPrompt
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -15,7 +16,8 @@ object PromptCacheBuilder {
 
     fun buildDynamicContextSuffix(
         customMemory: String,
-        activeAppPackage: String?
+        activeAppPackage: String?,
+        enabledSkills: List<LityumSkill> = emptyList()
     ): String {
         val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z", Locale.US)
         val nowText = ZonedDateTime.now().format(formatter)
@@ -29,6 +31,12 @@ object PromptCacheBuilder {
         if (trimmedMemory.isNotEmpty()) {
             sb.append("\nUser memory:\n").append(trimmedMemory)
         }
+        if (enabledSkills.isNotEmpty()) {
+            sb.append("\nEnabled skills (call manage_skills action=read for full instructions):")
+            enabledSkills.forEach { skill ->
+                sb.append("\n- ").append(skill.id).append(" (").append(skill.name).append("): ").append(skill.description)
+            }
+        }
         return sb.toString()
     }
 
@@ -38,9 +46,9 @@ object PromptCacheBuilder {
      */
     fun buildCompactToolSpecs(webSearchEnabled: Boolean = true): List<LlmToolSpec> {
         val availableToolsText = if (webSearchEnabled) {
-            "One of: web_search, generate_image, phone_control, gemini_bridge"
+            "One of: web_search, generate_image, phone_control, gemini_bridge, manage_skills"
         } else {
-            "One of: generate_image, phone_control, gemini_bridge"
+            "One of: generate_image, phone_control, gemini_bridge, manage_skills"
         }
         return buildList {
             add(
@@ -78,6 +86,13 @@ object PromptCacheBuilder {
                     name = "gemini_bridge",
                     description = "Prepare a task prompt for the Gemini app with optional target_mode (e.g. 'Görev Modu') and target_model; displays an approval card in chat for user confirmation before sending.",
                     parametersSchemaJson = """{"type":"object","properties":{"prompt":{"type":"string"},"target_mode":{"type":"string"},"target_model":{"type":"string"}},"required":["prompt"]}"""
+                )
+            )
+            add(
+                LlmToolSpec(
+                    name = "manage_skills",
+                    description = "Read enabled skill instructions on demand, or create/update/toggle/delete skills ONLY when the user explicitly requests it.",
+                    parametersSchemaJson = """{"type":"object","properties":{"action":{"type":"string"},"id":{"type":"string"},"name":{"type":"string"},"description":{"type":"string"},"instructions":{"type":"string"},"enabled":{"type":"boolean"}},"required":["action"]}"""
                 )
             )
         }

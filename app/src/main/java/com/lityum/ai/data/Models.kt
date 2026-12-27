@@ -66,14 +66,29 @@ data class ModelCatalogItem(
 )
 
 @Serializable
+data class LityumSkill(
+    val id: String,
+    val name: String,
+    val description: String,
+    val instructions: String,
+    val enabled: Boolean = true,
+    val isBuiltIn: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
 enum class MessageRole { USER, ASSISTANT, TOOL }
 
 @Serializable
 data class ChatAttachment(
     val localPath: String,
     val mimeType: String = "image/png",
-    val isAiGenerated: Boolean = false
-)
+    val isAiGenerated: Boolean = false,
+    val displayName: String? = null,
+    val extractedText: String? = null
+) {
+    val isImage: Boolean get() = mimeType.startsWith("image/", ignoreCase = true)
+}
 
 @Serializable
 data class WebSource(

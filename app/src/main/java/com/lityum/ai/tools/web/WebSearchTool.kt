@@ -14,8 +14,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 
 class WebSearchTool(
     private val httpClient: OkHttpClient
@@ -37,7 +39,7 @@ Returns: Numbered search results (title, URL, snippet) plus extracted readable p
 
     override suspend fun execute(argumentsJson: String): ToolExecutionResult = withContext(Dispatchers.IO) {
         val obj = runCatching { json.parseToJsonElement(argumentsJson).jsonObject }.getOrNull()
-            ?: return@withContext ToolExecutionResult("", name, "Hata: Gecersiz JSON parametreleri.", isError = true)
+            ?: return@withContext ToolExecutionResult("", name, "Hata: Geçersiz JSON parametreleri.", isError = true)
 
         val queries = obj["queries"]?.jsonArray
             ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
@@ -52,7 +54,7 @@ Returns: Numbered search results (title, URL, snippet) plus extracted readable p
             return@withContext ToolExecutionResult(
                 invocationId = "",
                 toolName = name,
-                output = "Hata: En az 1 odaklanmis arama sorgusu (queries) veya URL (fetch_urls) girilmelidir.",
+                output = "Hata: En az 1 odaklanmış arama sorgusu (queries) veya URL (fetch_urls) girilmelidir.",
                 isError = true
             )
         }
@@ -68,13 +70,13 @@ Returns: Numbered search results (title, URL, snippet) plus extracted readable p
                     successCount++
                     sb.append("## Sorgu: ").append(query).append('\n')
                     if (hits.isEmpty()) {
-                        sb.append("(Sonuc bulunamadi)\n\n")
+                        sb.append("(Sonuç bulunamadı)\n\n")
                     } else {
                         hits.forEachIndexed { idx, hit ->
                             sb.append(idx + 1).append(". ").append(hit.title).append('\n')
                             sb.append("   URL: ").append(hit.url).append('\n')
                             if (hit.snippet.isNotBlank()) {
-                                sb.append("   Ozet: ").append(hit.snippet).append('\n')
+                                sb.append("   Özet: ").append(hit.snippet).append('\n')
                             }
                             collectedSources.putIfAbsent(
                                 hit.url,
@@ -88,37 +90,31 @@ Returns: Numbered search results (title, URL, snippet) plus extracted readable p
                         sb.append('\n')
                     }
                 }
-                .onFailure { err ->
-                    errors.add("'$query' aramasi basarisiz: ${err.message}")
-                }
+                .onFailure { err -> errors.add("'$query' araması başarısız: ${err.message}") }
         }
 
         for (targetUrl in fetchUrls) {
             runCatching { fetchReadablePage(targetUrl) }
                 .onSuccess { text ->
                     successCount++
-                    sb.append("## Sayfa Icerigi: ").append(targetUrl).append('\n')
+                    sb.append("## Sayfa İçeriği: ").append(targetUrl).append('\n')
                     sb.append(text).append("\n\n")
                     val domain = extractDomain(targetUrl)
                     collectedSources.putIfAbsent(targetUrl, WebSource(title = domain, url = targetUrl, domain = domain))
                 }
-                .onFailure { err ->
-                    errors.add("'$targetUrl' okunamadi: ${err.message}")
-                }
+                .onFailure { err -> errors.add("'$targetUrl' okunamadı: ${err.message}") }
         }
 
         if (successCount == 0) {
             return@withContext ToolExecutionResult(
                 invocationId = "",
                 toolName = name,
-                output = "Web aramasi basarisiz oldu: ${errors.joinToString("; ")}",
+                output = "Web araması başarısız oldu: ${errors.joinToString("; ")}",
                 isError = true
             )
         }
 
-        if (errors.isNotEmpty()) {
-            sb.append("Not: ").append(errors.joinToString("; "))
-        }
+        if (errors.isNotEmpty()) sb.append("Not: ").append(errors.joinToString("; "))
         ToolExecutionResult(
             invocationId = "",
             toolName = name,
@@ -144,22 +140,36 @@ Returns: Numbered search results (title, URL, snippet) plus extracted readable p
     }
 
     private fun fetchRaw(url: String): String {
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("User-Agent", USER_AGENT)
-            .addHeader("Accept-Language", "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7")
-            .get()
+        val client = httpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .callTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
             .build()
-        httpClient.newBuilder()
-            .callTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
-            .build()
-            .newCall(request)
-            .execute()
-            .use { resp ->
-                if (!resp.isSuccessful) {
-                    throw IllegalStateException("HTTP ${resp.code}")
+
+        var currentUrl = url
+        repeat(MAX_REDIRECTS + 1) { hop ->
+            val check = WebUrlGuard.validate(currentUrl, resolveDns = true)
+            if (!check.allowed) {
+                throw SecurityException(check.reason ?: "URL güvenlik nedeniyle engellendi.")
+            }
+
+            val request = Request.Builder()
+                .url(currentUrl)
+                .addHeader("User-Agent", USER_AGENT)
+                .addHeader("Accept-Language", "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7")
+                .get()
+                .build()
+
+            client.newCall(request).execute().use { resp ->
+                if (resp.code in 300..399) {
+                    val location = resp.header("Location")?.trim()
+                        ?: throw IllegalStateException("Redirect Location başlığı eksik (HTTP ${resp.code}).")
+                    if (hop >= MAX_REDIRECTS) throw IllegalStateException("Çok fazla yönlendirme ($MAX_REDIRECTS).")
+                    currentUrl = URI(currentUrl).resolve(location).toString()
+                    return@use
                 }
+                if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
                 val bytes = resp.body?.source()?.let { src ->
                     src.request(MAX_BYTES)
                     val len = minOf(src.buffer.size, MAX_BYTES)
@@ -167,46 +177,31 @@ Returns: Numbered search results (title, URL, snippet) plus extracted readable p
                 } ?: ByteArray(0)
                 return String(bytes, Charsets.UTF_8)
             }
+        }
+        throw IllegalStateException("Yönlendirme sınırı aşıldı.")
     }
 
     private fun parseDdgHtml(html: String): List<SearchHit> {
-        val linkRegex = Regex(
-            """<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>""",
-            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
-        )
-        val snippetRegex = Regex(
-            """class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</(?:a|div)>""",
-            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
-        )
-        val links = linkRegex.findAll(html).toList()
-        val snippets = snippetRegex.findAll(html).toList()
-        return links.mapIndexedNotNull { idx, match ->
-            val rawHref = match.groupValues[1]
-            val cleanUrl = decodeDdgRedirect(cleanHtmlText(rawHref))
-            if (!cleanUrl.startsWith("http")) return@mapIndexedNotNull null
-            val title = cleanHtmlText(match.groupValues[2])
-            val snippet = snippets.getOrNull(idx)?.groupValues?.get(1)?.let(::cleanHtmlText).orEmpty()
-            SearchHit(title, cleanUrl, snippet)
-        }
-    }
-
-    private fun parseDdgLite(html: String): List<SearchHit> {
-        val linkRegex = Regex(
-            """<a[^>]*class=['"]result-link['"][^>]*href=['"]([^'"]+)['"][^>]*>(.*?)</a>""",
-            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
-        )
-        val snippetRegex = Regex(
-            """<td[^>]*class=['"]result-snippet['"][^>]*>(.*?)</td>""",
-            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
-        )
+        val linkRegex = Regex("""<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        val snippetRegex = Regex("""class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</(?:a|div)>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         val links = linkRegex.findAll(html).toList()
         val snippets = snippetRegex.findAll(html).toList()
         return links.mapIndexedNotNull { idx, match ->
             val cleanUrl = decodeDdgRedirect(cleanHtmlText(match.groupValues[1]))
             if (!cleanUrl.startsWith("http")) return@mapIndexedNotNull null
-            val title = cleanHtmlText(match.groupValues[2])
-            val snippet = snippets.getOrNull(idx)?.groupValues?.get(1)?.let(::cleanHtmlText).orEmpty()
-            SearchHit(title, cleanUrl, snippet)
+            SearchHit(cleanHtmlText(match.groupValues[2]), cleanUrl, snippets.getOrNull(idx)?.groupValues?.get(1)?.let(::cleanHtmlText).orEmpty())
+        }
+    }
+
+    private fun parseDdgLite(html: String): List<SearchHit> {
+        val linkRegex = Regex("""<a[^>]*class=['"]result-link['"][^>]*href=['"]([^'"]+)['"][^>]*>(.*?)</a>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        val snippetRegex = Regex("""<td[^>]*class=['"]result-snippet['"][^>]*>(.*?)</td>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        val links = linkRegex.findAll(html).toList()
+        val snippets = snippetRegex.findAll(html).toList()
+        return links.mapIndexedNotNull { idx, match ->
+            val cleanUrl = decodeDdgRedirect(cleanHtmlText(match.groupValues[1]))
+            if (!cleanUrl.startsWith("http")) return@mapIndexedNotNull null
+            SearchHit(cleanHtmlText(match.groupValues[2]), cleanUrl, snippets.getOrNull(idx)?.groupValues?.get(1)?.let(::cleanHtmlText).orEmpty())
         }
     }
 
@@ -218,13 +213,11 @@ Returns: Numbered search results (title, URL, snippet) plus extracted readable p
             .replace(Regex("""<svg[\s\S]*?</svg>""", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("""<nav[\s\S]*?</nav>""", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("""<footer[\s\S]*?</footer>""", RegexOption.IGNORE_CASE), " ")
-        return cleanHtmlText(stripped).take(MAX_PAGE_CHARS).ifBlank { "(Metin icerigi cikarilamadi)" }
+        return cleanHtmlText(stripped).take(MAX_PAGE_CHARS).ifBlank { "(Metin içeriği çıkarılamadı)" }
     }
 
     private fun decodeDdgRedirect(url: String): String {
-        if (!url.contains("uddg=")) {
-            return if (url.startsWith("//")) "https:$url" else url
-        }
+        if (!url.contains("uddg=")) return if (url.startsWith("//")) "https:$url" else url
         val param = url.substringAfter("uddg=").substringBefore("&")
         return runCatching { URLDecoder.decode(param, "UTF-8") }.getOrDefault(url)
     }
@@ -239,5 +232,6 @@ Returns: Numbered search results (title, URL, snippet) plus extracted readable p
         const val USER_AGENT = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         const val MAX_BYTES = 250_000L
         const val MAX_PAGE_CHARS = 3500
+        const val MAX_REDIRECTS = 5
     }
 }
