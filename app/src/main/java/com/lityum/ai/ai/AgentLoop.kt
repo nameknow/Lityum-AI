@@ -4,6 +4,7 @@ import com.lityum.ai.data.ApiProfile
 import com.lityum.ai.data.AppStorage
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.ChatMessage
+import com.lityum.ai.data.GeminiHandoffDraft
 import com.lityum.ai.data.MessageRole
 import com.lityum.ai.data.ProviderId
 import com.lityum.ai.tools.LityumTool
@@ -24,13 +25,15 @@ sealed interface AgentEvent {
     data class TextDelta(val text: String) : AgentEvent
     data class ToolProgress(val toolName: String, val status: String) : AgentEvent
     data class ImageAttached(val attachment: ChatAttachment) : AgentEvent
+    data class GeminiHandoffReady(val draft: GeminiHandoffDraft) : AgentEvent
     data class Done(
         val finalText: String,
         val finalThinking: String?,
         val attachments: List<ChatAttachment>,
         val inputTokens: Int = 0,
         val outputTokens: Int = 0,
-        val cachedTokens: Int = 0
+        val cachedTokens: Int = 0,
+        val geminiHandoff: GeminiHandoffDraft? = null
     ) : AgentEvent
     data class Error(val message: String) : AgentEvent
 }
@@ -69,6 +72,7 @@ class AgentLoop(
         val fullText = StringBuilder()
         val fullThinking = StringBuilder()
         val attachments = mutableListOf<ChatAttachment>()
+        var pendingGeminiHandoff: GeminiHandoffDraft? = null
         var totalInputTokens = 0
         var totalOutputTokens = 0
         var totalCachedTokens = 0
@@ -149,7 +153,8 @@ class AgentLoop(
                         attachments = attachments.toList(),
                         inputTokens = totalInputTokens,
                         outputTokens = totalOutputTokens,
-                        cachedTokens = totalCachedTokens
+                        cachedTokens = totalCachedTokens,
+                        geminiHandoff = pendingGeminiHandoff
                     )
                 )
                 return@flow
@@ -189,6 +194,32 @@ class AgentLoop(
                             toolName = call.name
                         )
                     )
+                    continue
+                }
+
+                if (call.name == "gemini_bridge") {
+                    val draft = parseGeminiDraft(call.argumentsJson)
+                    if (draft == null) {
+                        llmMessages.add(
+                            LlmMessage(
+                                role = LlmRole.TOOL,
+                                text = "Hata: prompt boş olamaz.",
+                                toolCallId = call.id,
+                                toolName = call.name
+                            )
+                        )
+                    } else {
+                        pendingGeminiHandoff = draft
+                        emit(AgentEvent.GeminiHandoffReady(draft))
+                        llmMessages.add(
+                            LlmMessage(
+                                role = LlmRole.TOOL,
+                                text = "Gemini onay kartı sohbet ekranında oluşturuldu. Kullanıcı 'Onayla ve Gönder' düğmesine bastığında Gemini uygulaması açılıp prompt gönderilecek. Şimdi kullanıcıya kısaca sor ve onaylamasını bekle.",
+                                toolCallId = call.id,
+                                toolName = call.name
+                            )
+                        )
+                    }
                     continue
                 }
 
@@ -262,10 +293,20 @@ class AgentLoop(
                 attachments = attachments.toList(),
                 inputTokens = totalInputTokens,
                 outputTokens = totalOutputTokens,
-                cachedTokens = totalCachedTokens
+                cachedTokens = totalCachedTokens,
+                geminiHandoff = pendingGeminiHandoff
             )
         )
     }.flowOn(Dispatchers.IO)
+
+    private fun parseGeminiDraft(argsJson: String): GeminiHandoffDraft? {
+        val obj = runCatching { json.parseToJsonElement(argsJson).jsonObject }.getOrNull() ?: return null
+        val prompt = obj["prompt"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (prompt.isEmpty()) return null
+        val mode = obj["target_mode"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val model = obj["target_model"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        return GeminiHandoffDraft(prompt = prompt, targetMode = mode, targetModel = model)
+    }
 
     private fun resolveToolGuide(argsJson: String): String {
         val toolName = runCatching {
@@ -304,7 +345,7 @@ class AgentLoop(
         "web_search" -> "Web'de aranıyor..."
         "generate_image" -> "Görsel oluşturuluyor..."
         "phone_control" -> "Ekran kontrol ediliyor..."
-        "gemini_bridge" -> "Gemini uygulamasına aktarılıyor..."
+        "gemini_bridge" -> "Gemini promptu hazırlanıyor..."
         else -> "$name çalıştırılıyor..."
     }
 

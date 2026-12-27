@@ -131,6 +131,70 @@ class ChatRepository(
         }
     }
 
+    fun truncateFromMessage(
+        conversationId: String,
+        messageId: String,
+        includeTarget: Boolean = true
+    ): List<ChatMessage> {
+        synchronized(lock) {
+            var result: List<ChatMessage> = emptyList()
+            val updated = _conversations.value.map { convo ->
+                if (convo.id != conversationId) {
+                    convo
+                } else {
+                    val idx = convo.messages.indexOfFirst { it.id == messageId }
+                    val kept = if (idx < 0) {
+                        convo.messages
+                    } else if (includeTarget) {
+                        convo.messages.take(idx)
+                    } else {
+                        convo.messages.take(idx + 1)
+                    }
+                    result = kept
+                    convo.copy(messages = kept, updatedAtMs = System.currentTimeMillis())
+                }
+            }
+            _conversations.value = updated
+            storage.saveConversations(updated)
+            return result
+        }
+    }
+
+    fun replaceMessageAndTruncateAfter(
+        conversationId: String,
+        messageId: String,
+        newText: String
+    ): List<ChatMessage> {
+        synchronized(lock) {
+            var result: List<ChatMessage> = emptyList()
+            val updated = _conversations.value.map { convo ->
+                if (convo.id != conversationId) {
+                    convo
+                } else {
+                    val idx = convo.messages.indexOfFirst { it.id == messageId }
+                    if (idx < 0) {
+                        result = convo.messages
+                        convo
+                    } else {
+                        val kept = convo.messages.take(idx + 1).mapIndexed { i, msg ->
+                            if (i == idx) msg.copy(text = newText) else msg
+                        }
+                        val title = if (idx == 0 && kept.first().role == MessageRole.USER && newText.isNotBlank()) {
+                            summarizeTitle(newText)
+                        } else {
+                            convo.title
+                        }
+                        result = kept
+                        convo.copy(title = title, messages = kept, updatedAtMs = System.currentTimeMillis())
+                    }
+                }
+            }
+            _conversations.value = updated
+            storage.saveConversations(updated)
+            return result
+        }
+    }
+
     fun flush() {
         synchronized(lock) {
             storage.saveConversations(_conversations.value)

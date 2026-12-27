@@ -34,13 +34,14 @@ class AppContainer(context: Context) {
     val geminiClient: GeminiClient by lazy { GeminiClient(httpClient) }
     val anthropicClient: AnthropicClient by lazy { AnthropicClient(httpClient) }
     val openAiCompatClient: OpenAiCompatClient by lazy { OpenAiCompatClient(httpClient) }
+    val geminiBridgeTool: GeminiBridgeTool by lazy { GeminiBridgeTool(appContext) }
 
     val tools: Map<String, LityumTool> by lazy {
         listOf(
             WebSearchTool(httpClient),
             ImageGenTool(storage, httpClient),
             PhoneControlTool(appContext),
-            GeminiBridgeTool(appContext)
+            geminiBridgeTool
         ).associateBy { it.name }
     }
 

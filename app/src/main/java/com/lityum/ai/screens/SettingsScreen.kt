@@ -3,8 +3,6 @@ package com.lityum.ai.screens
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,9 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,7 +53,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lityum.ai.AppContainer
 import com.lityum.ai.components.ClaudeColors
-import com.lityum.ai.overlay.FloatingOverlayService
 import com.lityum.ai.tools.phone.LityumAccessibilityService
 
 @Composable
@@ -71,19 +66,13 @@ fun SettingsScreen(
     val settings by container.storage.settings.collectAsState()
     val a11yConnected by LityumAccessibilityService.isConnected.collectAsState()
 
-    var hasOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var hasMic by remember { mutableStateOf(checkPerm(context, Manifest.permission.RECORD_AUDIO)) }
-    var hasNotif by remember {
-        mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || checkPerm(context, Manifest.permission.POST_NOTIFICATIONS))
-    }
     var memoryDraft by remember(settings.customMemory) { mutableStateOf(settings.customMemory) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                hasOverlay = Settings.canDrawOverlays(context)
                 hasMic = checkPerm(context, Manifest.permission.RECORD_AUDIO)
-                hasNotif = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || checkPerm(context, Manifest.permission.POST_NOTIFICATIONS)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -93,9 +82,6 @@ fun SettingsScreen(
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasMic = granted
         if (!granted) Toast.makeText(context, "Mikrofon izni verilmedi.", Toast.LENGTH_SHORT).show()
-    }
-    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        hasNotif = granted
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -110,20 +96,8 @@ fun SettingsScreen(
         ) {
             item {
                 PermissionRow(
-                    icon = Icons.Default.Layers,
-                    title = "Yüzen Pencere (Overlay)",
-                    granted = hasOverlay,
-                    actionLabel = "Aç",
-                    onAction = {
-                        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
-                        context.startActivity(intent)
-                    }
-                )
-            }
-            item {
-                PermissionRow(
                     icon = Icons.Default.AccessibilityNew,
-                    title = "Erişilebilirlik (Ekran ve Gemini)",
+                    title = "Erişilebilirlik (Ekran ve Gemini Gönderimi)",
                     granted = a11yConnected,
                     actionLabel = "Ayar",
                     onAction = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
@@ -132,45 +106,11 @@ fun SettingsScreen(
             item {
                 PermissionRow(
                     icon = Icons.Default.Mic,
-                    title = "Mikrofon",
+                    title = "Mikrofon (Sesli Yazma)",
                     granted = hasMic,
                     actionLabel = "İzin Ver",
                     onAction = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
                 )
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                item {
-                    PermissionRow(
-                        icon = Icons.Default.Notifications,
-                        title = "Bildirimler",
-                        granted = hasNotif,
-                        actionLabel = "İzin Ver",
-                        onAction = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                    )
-                }
-            }
-
-            item {
-                Button(
-                    onClick = {
-                        if (!Settings.canDrawOverlays(context)) {
-                            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
-                            context.startActivity(intent)
-                        } else {
-                            FloatingOverlayService.start(context, autoStartVoice = false)
-                        }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ClaudeColors.Accent,
-                        contentColor = Color(0xFF1A110D)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text("Yüzen Pencereyi Şimdi Aç", fontWeight = FontWeight.SemiBold)
-                }
             }
 
             item {

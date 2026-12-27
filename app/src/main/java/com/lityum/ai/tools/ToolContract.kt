@@ -38,7 +38,7 @@ Tools:
 - web_search: Search the web ONLY when needed for current/live facts or unknown info (never on greetings or general knowledge). Write 1-3 focused queries yourself.
 - generate_image: Generate an image via the user's configured Image API and show it inline.
 - phone_control: Read pruned Android screen state and perform taps/typing/scrolls via Accessibility.
-- gemini_bridge: Prompt-engineer a task and hand it off to the installed Gemini app to run user MCPs.
+- gemini_bridge: Prepare a prompt-engineered task for the installed Gemini app (supports target_mode like "Görev Modu" and optional target_model); shows an interactive approval card in chat so the user taps Send before launching Gemini.
 - load_tool_guide: Load detailed usage instructions for one specific tool on demand.
 Answer directly in 1 API call when no tool is needed."""
 }

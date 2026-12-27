@@ -1,5 +1,7 @@
 package com.lityum.ai.data
 
+import java.util.Locale
+
 /**
  * Verified December 2026 per-1M-token pricing catalog.
  * Strictly includes Gemini, Anthropic, DeepSeek, OpenAI, and Groq.
@@ -34,4 +36,47 @@ object ModelCatalog {
         ModelCatalogItem(ProviderId.GROQ, "GPT-OSS 120B", "openai/gpt-oss-120b", "$0.33", "$0.71", "$0.17", "500 t/s F/P"),
         ModelCatalogItem(ProviderId.GROQ, "GPT-OSS 20B", "openai/gpt-oss-20b", "$0.17", "$0.36", "$0.085", "1000 t/s")
     ).filter { it.provider.showInModelCatalog }
+
+    fun findPricing(modelId: String?, modelLabel: String?, provider: ProviderId?): ModelCatalogItem? {
+        val rawId = modelId?.trim()?.lowercase(Locale.US).orEmpty()
+        val rawLabel = modelLabel?.trim()?.lowercase(Locale.US).orEmpty()
+        if (rawId.isEmpty() && rawLabel.isEmpty()) return null
+        val scoped = if (provider != null) entries.filter { it.provider == provider } else entries
+        val candidates = scoped.ifEmpty { entries }
+        return candidates.firstOrNull { it.modelId.equals(rawId, ignoreCase = true) }
+            ?: candidates.firstOrNull { rawId.isNotEmpty() && (rawId.contains(it.modelId, ignoreCase = true) || it.modelId.contains(rawId, ignoreCase = true)) }
+            ?: candidates.firstOrNull { rawLabel.isNotEmpty() && it.displayName.equals(rawLabel, ignoreCase = true) }
+            ?: candidates.firstOrNull { rawLabel.isNotEmpty() && (rawLabel.contains(it.displayName, ignoreCase = true) || it.displayName.contains(rawLabel, ignoreCase = true)) }
+    }
+
+    fun estimateCostUsd(
+        modelId: String?,
+        modelLabel: String?,
+        provider: ProviderId?,
+        inputTokens: Int?,
+        outputTokens: Int?,
+        cachedTokens: Int?
+    ): Double? {
+        val item = findPricing(modelId, modelLabel, provider) ?: return null
+        val inTotal = (inputTokens ?: 0).coerceAtLeast(0)
+        val outTotal = (outputTokens ?: 0).coerceAtLeast(0)
+        if (inTotal + outTotal <= 0) return null
+        val cached = (cachedTokens ?: 0).coerceIn(0, inTotal)
+        val uncachedIn = (inTotal - cached).coerceAtLeast(0)
+
+        val inPrice = parseUsd(item.inputPerMillionUsd) ?: return null
+        val outPrice = parseUsd(item.outputPerMillionUsd) ?: return null
+        val cachedPrice = parseUsd(item.cachedInputUsd) ?: inPrice
+
+        return (uncachedIn * inPrice + cached * cachedPrice + outTotal * outPrice) / 1_000_000.0
+    }
+
+    fun formatUsdCost(costUsd: Double): String = when {
+        costUsd < 0.0001 -> "<\$0.0001"
+        costUsd < 0.01 -> String.format(Locale.US, "~\$%.4f", costUsd)
+        else -> String.format(Locale.US, "~\$%.3f", costUsd)
+    }
+
+    private fun parseUsd(raw: String): Double? =
+        raw.replace("$", "").replace(",", "").trim().toDoubleOrNull()
 }

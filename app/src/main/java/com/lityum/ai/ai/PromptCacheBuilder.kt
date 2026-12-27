@@ -76,8 +76,8 @@ object PromptCacheBuilder {
             add(
                 LlmToolSpec(
                     name = "gemini_bridge",
-                    description = "Prompt-engineer a task and hand it off to the installed Gemini app to run user MCPs.",
-                    parametersSchemaJson = """{"type":"object","properties":{"prompt":{"type":"string"},"target_model":{"type":"string"}},"required":["prompt"]}"""
+                    description = "Prepare a task prompt for the Gemini app with optional target_mode (e.g. 'Görev Modu') and target_model; displays an approval card in chat for user confirmation before sending.",
+                    parametersSchemaJson = """{"type":"object","properties":{"prompt":{"type":"string"},"target_mode":{"type":"string"},"target_model":{"type":"string"}},"required":["prompt"]}"""
                 )
             )
         }

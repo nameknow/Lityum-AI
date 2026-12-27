@@ -76,6 +76,15 @@ data class ChatAttachment(
 )
 
 @Serializable
+data class GeminiHandoffDraft(
+    val prompt: String,
+    val targetMode: String = "",
+    val targetModel: String = "",
+    val status: String = "PENDING",
+    val resultNote: String? = null
+)
+
+@Serializable
 data class ChatMessage(
     val id: String,
     val role: MessageRole,
@@ -85,10 +94,12 @@ data class ChatMessage(
     val timestampMs: Long = System.currentTimeMillis(),
     val isError: Boolean = false,
     val modelLabel: String? = null,
+    val modelId: String? = null,
     val provider: ProviderId? = null,
     val inputTokens: Int? = null,
     val outputTokens: Int? = null,
-    val cachedTokens: Int? = null
+    val cachedTokens: Int? = null,
+    val geminiHandoff: GeminiHandoffDraft? = null
 )
 
 @Serializable

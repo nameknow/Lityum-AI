@@ -19,7 +19,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,10 +40,13 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.lityum.ai.components.BrandIcon
 import com.lityum.ai.components.ClaudeColors
+import com.lityum.ai.components.GeminiHandoffCard
+import com.lityum.ai.components.MarkdownContent
 import com.lityum.ai.components.ThinkingCard
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.ChatMessage
 import com.lityum.ai.data.MessageRole
+import com.lityum.ai.data.ModelCatalog
 import java.io.File
 
 @Composable
@@ -48,7 +54,14 @@ fun ChatMessageBubble(
     message: ChatMessage,
     isStreaming: Boolean = false,
     thinkingEnabled: Boolean = false,
+    isBusy: Boolean = false,
+    isSendingGemini: Boolean = false,
     onImageClick: (ChatAttachment) -> Unit,
+    onEditUserMessage: (ChatMessage) -> Unit = {},
+    onRegenerate: (ChatMessage) -> Unit = {},
+    onTryOtherModel: (ChatMessage) -> Unit = {},
+    onApproveGeminiHandoff: (ChatMessage) -> Unit = {},
+    onCancelGeminiHandoff: (ChatMessage) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -160,72 +173,132 @@ fun ChatMessageBubble(
                         }
                     }
                 } else {
-                    Text(
-                        text = message.text,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = ClaudeColors.TextPrimary,
+                    MarkdownContent(
+                        markdown = message.text,
                         modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
                     )
                 }
             }
 
-            if (!isUser && !isStreaming && message.text.isNotBlank() && !message.isError) {
-                val tokenSummary = formatTokenUsage(message.inputTokens, message.outputTokens, message.cachedTokens)
+            message.geminiHandoff?.let { draft ->
+                GeminiHandoffCard(
+                    draft = draft,
+                    isSending = isSendingGemini,
+                    onApprove = { onApproveGeminiHandoff(message) },
+                    onCancel = { onCancelGeminiHandoff(message) }
+                )
+            }
+
+            if (isUser && !isBusy && message.text.isNotBlank()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     IconButton(
-                        onClick = {
-                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cb?.setPrimaryClip(ClipData.newPlainText("Lityum AI", message.text))
-                            Toast.makeText(context, "Mesaj kopyalandı", Toast.LENGTH_SHORT).show()
-                        },
-                        modifier = Modifier.size(28.dp)
+                        onClick = { copyText(context, message.text) },
+                        modifier = Modifier.size(26.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
                             contentDescription = "Kopyala",
                             tint = ClaudeColors.TextMuted,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     }
+                    IconButton(
+                        onClick = { onEditUserMessage(message) },
+                        modifier = Modifier.size(26.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Düzenle",
+                            tint = ClaudeColors.TextMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
 
-                    if (message.provider != null || !message.modelLabel.isNullOrBlank() || tokenSummary != null) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(1.dp)
-                        ) {
-                            if (message.provider != null || !message.modelLabel.isNullOrBlank()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    message.provider?.let { prov ->
-                                        BrandIcon(provider = prov, size = 13.dp)
-                                    }
-                                    message.modelLabel?.takeIf { it.isNotBlank() }?.let { label ->
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = ClaudeColors.TextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                            if (tokenSummary != null) {
-                                Text(
-                                    text = tokenSummary,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ClaudeColors.TextMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+            if (!isUser && !isStreaming && (message.text.isNotBlank() || message.isError)) {
+                val usageLine = formatTokenAndCost(message)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (!message.isError && message.text.isNotBlank()) {
+                            IconButton(
+                                onClick = { copyText(context, message.text) },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentCopy,
+                                    contentDescription = "Kopyala",
+                                    tint = ClaudeColors.TextMuted,
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
                         }
+                        IconButton(
+                            onClick = { onRegenerate(message) },
+                            enabled = !isBusy,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Yeniden oluştur",
+                                tint = ClaudeColors.TextMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { onTryOtherModel(message) },
+                            enabled = !isBusy,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SwapHoriz,
+                                contentDescription = "Başka modelle dene",
+                                tint = ClaudeColors.TextMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        if (message.provider != null || !message.modelLabel.isNullOrBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = 4.dp)
+                            ) {
+                                message.provider?.let { prov ->
+                                    BrandIcon(provider = prov, size = 13.dp)
+                                }
+                                message.modelLabel?.takeIf { it.isNotBlank() }?.let { label ->
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ClaudeColors.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (!message.isError && usageLine != null) {
+                        Text(
+                            text = usageLine,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ClaudeColors.TextMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 6.dp)
+                        )
                     }
                 }
             }
@@ -233,11 +306,34 @@ fun ChatMessageBubble(
     }
 }
 
-private fun formatTokenUsage(input: Int?, output: Int?, cached: Int?): String? {
-    val inVal = input ?: 0
-    val outVal = output ?: 0
+private fun copyText(context: Context, text: String) {
+    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    cb?.setPrimaryClip(ClipData.newPlainText("Lityum AI", text))
+    Toast.makeText(context, "Mesaj kopyalandı", Toast.LENGTH_SHORT).show()
+}
+
+private fun formatTokenAndCost(message: ChatMessage): String? {
+    val inVal = message.inputTokens ?: 0
+    val outVal = message.outputTokens ?: 0
     val total = inVal + outVal
     if (total <= 0) return null
     val base = "$total token ($inVal giriş · $outVal çıkış)"
-    return if (cached != null && cached > 0) "$base · $cached önbellek" else base
+    val withCache = if (message.cachedTokens != null && message.cachedTokens > 0) {
+        "$base · ${message.cachedTokens} önbellek"
+    } else {
+        base
+    }
+    val costUsd = ModelCatalog.estimateCostUsd(
+        modelId = message.modelId,
+        modelLabel = message.modelLabel,
+        provider = message.provider,
+        inputTokens = message.inputTokens,
+        outputTokens = message.outputTokens,
+        cachedTokens = message.cachedTokens
+    )
+    return if (costUsd != null) {
+        "$withCache · ${ModelCatalog.formatUsdCost(costUsd)}"
+    } else {
+        withCache
+    }
 }
