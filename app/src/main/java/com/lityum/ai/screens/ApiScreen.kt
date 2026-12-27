@@ -19,13 +19,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -54,12 +55,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lityum.ai.AppContainer
 import com.lityum.ai.components.BrandIcon
+import com.lityum.ai.components.ClaudeColors
 import com.lityum.ai.data.ApiProfile
 import com.lityum.ai.data.ProviderId
 
 @Composable
 fun ApiScreen(
     container: AppContainer,
+    onOpenDrawer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -77,204 +80,242 @@ fun ApiScreen(
     var imgApiKey by remember { mutableStateOf("") }
     var showImgKey by remember { mutableStateOf(false) }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "API Profilleri",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Anahtarlar Android Keystore AES-256-GCM ile sifrelenir",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF9EA7BA)
-                    )
-                }
-                Button(onClick = { editingProfile = null; showDialog = true }) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+    Column(modifier = modifier.fillMaxSize()) {
+        ScreenTopBar(
+            title = "API Profilleri",
+            onOpenDrawer = onOpenDrawer,
+            trailing = {
+                Button(
+                    onClick = { editingProfile = null; showDialog = true },
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ClaudeColors.Accent,
+                        contentColor = Color(0xFF1A110D)
+                    ),
+                    modifier = Modifier.padding(end = 6.dp)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.size(4.dp))
-                    Text("Ekle")
+                    Text("Ekle", style = MaterialTheme.typography.labelLarge)
                 }
             }
-        }
+        )
 
-        if (profiles.isEmpty()) {
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF151822),
-                    border = BorderStroke(1.dp, Color(0xFF252B3B)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(Icons.Default.Key, contentDescription = null, tint = Color(0xFF7B879E))
-                        Text(
-                            text = "Henuz kayitli API profili yok. Gemini, Anthropic, DeepSeek, OpenAI, Groq, OpenRouter veya Hugging Face ekleyin.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFA3ACC0)
-                        )
-                    }
-                }
-            }
-        } else {
-            items(profiles, key = { it.id }) { profile ->
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF151822),
-                    border = BorderStroke(1.dp, if (profile.isDefault) Color(0xFF3E65B0) else Color(0xFF252B3B)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        BrandIcon(provider = profile.provider, size = 30.dp)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = profile.label,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${profile.provider.displayName} • ${profile.modelId}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = Color(0xFF8F99B0),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton(onClick = {
-                            container.storage.setDefaultProfile(profile.id)
-                            Toast.makeText(context, "Varsayilan yapildi: ${profile.label}", Toast.LENGTH_SHORT).show()
-                        }) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Varsayilan yap",
-                                tint = if (profile.isDefault) Color(0xFF6EA8FE) else Color(0xFF495266)
-                            )
-                        }
-                        IconButton(onClick = { editingProfile = profile; showDialog = true }) {
-                            Icon(Icons.Default.Edit, contentDescription = "Duzenle", tint = Color(0xFFAEB7CC), modifier = Modifier.size(19.dp))
-                        }
-                        IconButton(onClick = { container.storage.deleteApiProfile(profile.id) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Sil", tint = Color(0xFFE07A85), modifier = Modifier.size(19.dp))
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = Color(0xFF23293A))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(Icons.Default.Image, contentDescription = null, tint = Color(0xFF8AB4F8))
                 Text(
-                    text = "Gorsel Olusturma API (Image Gen)",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    text = "Anahtarlar Android Keystore AES-256-GCM ile cihazınızda şifrelenir.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ClaudeColors.TextSecondary
                 )
             }
-            Spacer(modifier = Modifier.size(4.dp))
-            Text(
-                text = if (imageConfig.hasKey) "Durum: API anahtari kayitli" else "Durum: Anahtar eklenmedi",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (imageConfig.hasKey) Color(0xFF6FD3A4) else Color(0xFFE8A86C)
-            )
-        }
 
-        item {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0xFF151822),
-                border = BorderStroke(1.dp, Color(0xFF252B3B)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+            if (profiles.isEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = ClaudeColors.Surface,
+                        border = BorderStroke(1.dp, ClaudeColors.BorderSubtle),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        imageProviders.forEach { p ->
-                            FilterChip(
-                                selected = imgProvider == p,
-                                onClick = {
-                                    imgProvider = p
-                                    imgModelId = defaultImageModelFor(p)
-                                },
-                                leadingIcon = { BrandIcon(provider = p, size = 18.dp) },
-                                label = { Text(p.displayName) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Color(0xFF213152),
-                                    selectedLabelColor = Color(0xFFD6E4FF)
-                                )
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(Icons.Default.Key, contentDescription = null, tint = ClaudeColors.Accent)
+                            Text(
+                                text = "Henüz kayıtlı API profili yok. Gemini, Anthropic, DeepSeek, OpenAI, Groq, OpenRouter veya Hugging Face ekleyin.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ClaudeColors.TextSecondary
                             )
                         }
                     }
-
-                    OutlinedTextField(
-                        value = imgModelId,
-                        onValueChange = { imgModelId = it },
-                        label = { Text("Gorsel Model ID") },
-                        singleLine = true,
+                }
+            } else {
+                items(profiles, key = { it.id }) { profile ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = ClaudeColors.Surface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (profile.isDefault) ClaudeColors.Accent.copy(alpha = 0.6f) else ClaudeColors.BorderSubtle
+                        ),
                         modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = imgApiKey,
-                        onValueChange = { imgApiKey = it },
-                        label = { Text(if (imageConfig.hasKey) "Yeni API Anahtari (bos = mevcut korunur)" else "Gorsel API Anahtari") },
-                        singleLine = true,
-                        visualTransformation = if (showImgKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showImgKey = !showImgKey }) {
-                                Icon(
-                                    imageVector = if (showImgKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (showImgKey) "Gizle" else "Goster"
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            BrandIcon(provider = profile.provider, size = 32.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = profile.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = ClaudeColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${profile.provider.displayName} • ${profile.modelId}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = ClaudeColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                container.storage.saveImageConfig(imgProvider, imgModelId, imgApiKey.ifBlank { null })
-                                imgApiKey = ""
-                                Toast.makeText(context, "Gorsel API ayarlari kaydedildi", Toast.LENGTH_SHORT).show()
-                            }
-                        ) {
-                            Text("Kaydet")
-                        }
-                        if (imageConfig.hasKey) {
-                            OutlinedButton(onClick = {
-                                container.storage.deleteImageApiKey()
-                                Toast.makeText(context, "Gorsel API anahtari silindi", Toast.LENGTH_SHORT).show()
+                            IconButton(onClick = {
+                                container.storage.setDefaultProfile(profile.id)
+                                Toast.makeText(context, "Varsayılan yapıldı: ${profile.label}", Toast.LENGTH_SHORT).show()
                             }) {
-                                Text("Anahtari Sil")
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "Varsayılan yap",
+                                    tint = if (profile.isDefault) ClaudeColors.Accent else ClaudeColors.TextMuted
+                                )
+                            }
+                            IconButton(onClick = { editingProfile = profile; showDialog = true }) {
+                                Icon(
+                                    Icons.Default.Edit,
+                                    contentDescription = "Düzenle",
+                                    tint = ClaudeColors.TextSecondary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            IconButton(onClick = { container.storage.deleteApiProfile(profile.id) }) {
+                                Icon(
+                                    Icons.Default.DeleteOutline,
+                                    contentDescription = "Sil",
+                                    tint = ClaudeColors.Danger,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = ClaudeColors.BorderSubtle)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.Image, contentDescription = null, tint = ClaudeColors.Accent)
+                    Text(
+                        text = "Görsel Oluşturma API",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = ClaudeColors.TextPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.size(4.dp))
+                Text(
+                    text = if (imageConfig.hasKey) "Durum: API anahtarı kayıtlı" else "Durum: Anahtar eklenmedi",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (imageConfig.hasKey) ClaudeColors.Success else ClaudeColors.Warning
+                )
+            }
+
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ClaudeColors.Surface,
+                    border = BorderStroke(1.dp, ClaudeColors.BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            imageProviders.forEach { p ->
+                                val isSel = imgProvider == p
+                                FilterChip(
+                                    selected = isSel,
+                                    onClick = {
+                                        imgProvider = p
+                                        imgModelId = defaultImageModelFor(p)
+                                    },
+                                    leadingIcon = { BrandIcon(provider = p, size = 18.dp) },
+                                    label = { Text(p.displayName, style = MaterialTheme.typography.labelLarge) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = ClaudeColors.SurfaceElevated,
+                                        labelColor = ClaudeColors.TextSecondary,
+                                        selectedContainerColor = ClaudeColors.AccentSoft,
+                                        selectedLabelColor = ClaudeColors.AccentText
+                                    )
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = imgModelId,
+                            onValueChange = { imgModelId = it },
+                            label = { Text("Görsel Model ID") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = imgApiKey,
+                            onValueChange = { imgApiKey = it },
+                            label = { Text(if (imageConfig.hasKey) "Yeni API Anahtarı (boş = mevcut korunur)" else "Görsel API Anahtarı") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            visualTransformation = if (showImgKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showImgKey = !showImgKey }) {
+                                    Icon(
+                                        imageVector = if (showImgKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        contentDescription = if (showImgKey) "Gizle" else "Göster"
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ClaudeColors.Accent,
+                                    contentColor = Color(0xFF1A110D)
+                                ),
+                                onClick = {
+                                    container.storage.saveImageConfig(imgProvider, imgModelId, imgApiKey.ifBlank { null })
+                                    imgApiKey = ""
+                                    Toast.makeText(context, "Görsel API ayarları kaydedildi", Toast.LENGTH_SHORT).show()
+                                }
+                            ) {
+                                Text("Kaydet", fontWeight = FontWeight.SemiBold)
+                            }
+                            if (imageConfig.hasKey) {
+                                OutlinedButton(
+                                    shape = RoundedCornerShape(12.dp),
+                                    onClick = {
+                                        container.storage.deleteImageApiKey()
+                                        Toast.makeText(context, "Görsel API anahtarı silindi", Toast.LENGTH_SHORT).show()
+                                    }
+                                ) {
+                                    Text("Anahtarı Sil")
+                                }
                             }
                         }
                     }

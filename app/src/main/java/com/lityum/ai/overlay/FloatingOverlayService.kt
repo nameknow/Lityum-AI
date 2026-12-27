@@ -14,8 +14,6 @@ import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -23,6 +21,7 @@ import androidx.core.content.ContextCompat
 import com.lityum.ai.AppContainer
 import com.lityum.ai.MainActivity
 import com.lityum.ai.R
+import com.lityum.ai.components.LityumTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,7 +68,7 @@ class FloatingOverlayService : Service() {
         val view = ComposeView(this).apply {
             lifecycleOwner.attachTo(this)
             setContent {
-                MaterialTheme(colorScheme = darkColorScheme()) {
+                LityumTheme {
                     OverlayUi(
                         controller = controller,
                         onContinueInApp = { convoId -> openMainApp(convoId) },
@@ -153,7 +152,7 @@ class FloatingOverlayService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_lityum_tile)
             .setContentTitle("Lityum AI")
-            .setContentText("Yuzen pencere aktif")
+            .setContentText("Yüzen pencere aktif")
             .addAction(0, "Kapat", stopPending)
             .setOngoing(true)
             .build()

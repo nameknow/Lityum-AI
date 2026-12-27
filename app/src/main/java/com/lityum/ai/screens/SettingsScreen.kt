@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +60,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lityum.ai.AppContainer
+import com.lityum.ai.components.ClaudeColors
 import com.lityum.ai.data.WakeWordEngineMode
 import com.lityum.ai.data.WakeWordOption
 import com.lityum.ai.overlay.FloatingOverlayService
@@ -68,6 +70,7 @@ import com.lityum.ai.tools.phone.LityumAccessibilityService
 @Composable
 fun SettingsScreen(
     container: AppContainer,
+    onOpenDrawer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -107,161 +110,184 @@ fun SettingsScreen(
         hasNotif = granted
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Text("Ayarlar ve Izinler", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        }
+    Column(modifier = modifier.fillMaxSize()) {
+        ScreenTopBar(title = "Ayarlar ve İzinler", onOpenDrawer = onOpenDrawer)
 
-        item {
-            PermissionRow(
-                icon = Icons.Default.Layers,
-                title = "Yuzen Pencere (Overlay)",
-                granted = hasOverlay,
-                actionLabel = "Ac",
-                onAction = {
-                    val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
-                    context.startActivity(intent)
-                }
-            )
-        }
-        item {
-            PermissionRow(
-                icon = Icons.Default.AccessibilityNew,
-                title = "Erisilebilirlik (Ekran ve Gemini)",
-                granted = a11yConnected,
-                actionLabel = "Ayar",
-                onAction = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-            )
-        }
-        item {
-            PermissionRow(
-                icon = Icons.Default.Mic,
-                title = "Mikrofon",
-                granted = hasMic,
-                actionLabel = "Izin Ver",
-                onAction = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
-            )
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             item {
                 PermissionRow(
-                    icon = Icons.Default.Notifications,
-                    title = "Bildirimler",
-                    granted = hasNotif,
-                    actionLabel = "Izin Ver",
-                    onAction = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                )
-            }
-        }
-
-        item {
-            Button(
-                onClick = {
-                    if (!Settings.canDrawOverlays(context)) {
+                    icon = Icons.Default.Layers,
+                    title = "Yüzen Pencere (Overlay)",
+                    granted = hasOverlay,
+                    actionLabel = "Aç",
+                    onAction = {
                         val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                         context.startActivity(intent)
-                    } else {
-                        FloatingOverlayService.start(context, autoStartVoice = false)
                     }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.size(6.dp))
-                Text("Yuzen Pencereyi Simdi Ac")
+                )
             }
-        }
+            item {
+                PermissionRow(
+                    icon = Icons.Default.AccessibilityNew,
+                    title = "Erişilebilirlik (Ekran ve Gemini)",
+                    granted = a11yConnected,
+                    actionLabel = "Ayar",
+                    onAction = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                )
+            }
+            item {
+                PermissionRow(
+                    icon = Icons.Default.Mic,
+                    title = "Mikrofon",
+                    granted = hasMic,
+                    actionLabel = "İzin Ver",
+                    onAction = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+                )
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                item {
+                    PermissionRow(
+                        icon = Icons.Default.Notifications,
+                        title = "Bildirimler",
+                        granted = hasNotif,
+                        actionLabel = "İzin Ver",
+                        onAction = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                    )
+                }
+            }
 
-        item {
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = Color(0xFF23293A))
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0xFF151822),
-                border = BorderStroke(1.dp, Color(0xFF252B3B)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.RecordVoiceOver, contentDescription = null, tint = Color(0xFF8AB4F8))
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Sesli Uyandirma", fontWeight = FontWeight.SemiBold)
-                            Text(wakeStatus, style = MaterialTheme.typography.labelSmall, color = Color(0xFF9AA3B5))
+            item {
+                Button(
+                    onClick = {
+                        if (!Settings.canDrawOverlays(context)) {
+                            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                            context.startActivity(intent)
+                        } else {
+                            FloatingOverlayService.start(context, autoStartVoice = false)
                         }
-                        Switch(
-                            checked = settings.wakeWordEnabled,
-                            onCheckedChange = { enable ->
-                                if (enable && !hasMic) {
-                                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    Toast.makeText(context, "Once mikrofon iznini verin.", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    container.storage.updateSettings { it.copy(wakeWordEnabled = enable) }
-                                    if (enable) WakeWordService.start(context) else WakeWordService.stop(context)
-                                }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ClaudeColors.Accent,
+                        contentColor = Color(0xFF1A110D)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text("Yüzen Pencereyi Şimdi Aç", fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            item {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = ClaudeColors.BorderSubtle)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ClaudeColors.Surface,
+                    border = BorderStroke(1.dp, ClaudeColors.BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.RecordVoiceOver, contentDescription = null, tint = ClaudeColors.Accent)
+                            Spacer(modifier = Modifier.size(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Sesli Uyandırma", style = MaterialTheme.typography.titleSmall, color = ClaudeColors.TextPrimary)
+                                Text(wakeStatus, style = MaterialTheme.typography.labelSmall, color = ClaudeColors.TextSecondary)
                             }
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WakeWordOption.entries.forEach { opt ->
-                            FilterChip(
-                                selected = settings.wakeWord == opt,
-                                onClick = { container.storage.updateSettings { it.copy(wakeWord = opt) } },
-                                label = { Text("\"${opt.phrase}\"") },
-                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFF213152))
+                            Switch(
+                                checked = settings.wakeWordEnabled,
+                                onCheckedChange = { enable ->
+                                    if (enable && !hasMic) {
+                                        micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        Toast.makeText(context, "Önce mikrofon iznini verin.", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        container.storage.updateSettings { it.copy(wakeWordEnabled = enable) }
+                                        if (enable) WakeWordService.start(context) else WakeWordService.stop(context)
+                                    }
+                                }
                             )
                         }
-                    }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WakeWordEngineMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = settings.wakeWordEngineMode == mode,
-                                onClick = { container.storage.updateSettings { it.copy(wakeWordEngineMode = mode) } },
-                                label = { Text(mode.label) },
-                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFF213152))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            WakeWordOption.entries.forEach { opt ->
+                                FilterChip(
+                                    selected = settings.wakeWord == opt,
+                                    onClick = { container.storage.updateSettings { it.copy(wakeWord = opt) } },
+                                    label = { Text("\"${opt.phrase}\"") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = ClaudeColors.SurfaceElevated,
+                                        selectedContainerColor = ClaudeColors.AccentSoft,
+                                        selectedLabelColor = ClaudeColors.AccentText
+                                    )
+                                )
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            WakeWordEngineMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = settings.wakeWordEngineMode == mode,
+                                    onClick = { container.storage.updateSettings { it.copy(wakeWordEngineMode = mode) } },
+                                    label = { Text(mode.label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = ClaudeColors.SurfaceElevated,
+                                        selectedContainerColor = ClaudeColors.AccentSoft,
+                                        selectedLabelColor = ClaudeColors.AccentText
+                                    )
+                                )
+                            }
+                        }
+
+                        if (settings.wakeWordEngineMode == WakeWordEngineMode.SHERPA_ONNX && !sherpaFilesPresent) {
+                            Text(
+                                text = "Sherpa-ONNX model dosyaları (files/kws_model/*.onnx) bulunamadı; sistem çevrimdışı dinleyiciye otomatik geçecek.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ClaudeColors.Warning
                             )
                         }
-                    }
-
-                    if (settings.wakeWordEngineMode == WakeWordEngineMode.SHERPA_ONNX && !sherpaFilesPresent) {
-                        Text(
-                            text = "Sherpa-ONNX model dosyalari (files/kws_model/*.onnx) bulunamadi; sistem cevrimdisi dinleyiciye otomatik gecilecek.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFE8A86C)
-                        )
                     }
                 }
             }
-        }
 
-        item {
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = Color(0xFF23293A))
-            Text("Kisisel Talimat ve Hafiza", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(
-                text = "Dinamik baglam bloguna eklenir (onbellek prefix'ini bozmaz)",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF9EA7BA)
-            )
-            Spacer(modifier = Modifier.size(6.dp))
-            OutlinedTextField(
-                value = memoryDraft,
-                onValueChange = { memoryDraft = it },
-                placeholder = { Text("Ornek: Yanitlarini kisa ve Turkce tut...") },
-                minLines = 4,
-                maxLines = 8,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.size(8.dp))
-            Button(onClick = {
-                container.storage.updateSettings { it.copy(customMemory = memoryDraft.trim()) }
-                Toast.makeText(context, "Kisisel hafiza kaydedildi", Toast.LENGTH_SHORT).show()
-            }) {
-                Text("Hafizayi Kaydet")
+            item {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = ClaudeColors.BorderSubtle)
+                Text("Kişisel Talimat ve Hafıza", style = MaterialTheme.typography.titleMedium, color = ClaudeColors.TextPrimary)
+                Text(
+                    text = "Dinamik bağlam bloğuna eklenir (önbellek prefix'ini bozmaz).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ClaudeColors.TextSecondary
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                OutlinedTextField(
+                    value = memoryDraft,
+                    onValueChange = { memoryDraft = it },
+                    placeholder = { Text("Örnek: Yanıtlarını kısa, net ve Türkçe tut...") },
+                    minLines = 4,
+                    maxLines = 8,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Button(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ClaudeColors.Accent,
+                        contentColor = Color(0xFF1A110D)
+                    ),
+                    onClick = {
+                        container.storage.updateSettings { it.copy(customMemory = memoryDraft.trim()) }
+                        Toast.makeText(context, "Kişisel hafıza kaydedildi", Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Text("Hafızayı Kaydet", fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
@@ -276,35 +302,42 @@ private fun PermissionRow(
     onAction: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF151822),
-        border = BorderStroke(1.dp, if (granted) Color(0xFF244A39) else Color(0xFF4F3824)),
+        shape = RoundedCornerShape(14.dp),
+        color = ClaudeColors.Surface,
+        border = BorderStroke(
+            1.dp,
+            if (granted) ClaudeColors.Success.copy(alpha = 0.4f) else ClaudeColors.Warning.copy(alpha = 0.4f)
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 13.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = Color(0xFFB5BFD4), modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = ClaudeColors.TextSecondary, modifier = Modifier.size(20.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = ClaudeColors.TextPrimary)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(
                         imageVector = if (granted) Icons.Default.CheckCircle else Icons.Default.WarningAmber,
                         contentDescription = null,
-                        tint = if (granted) Color(0xFF6FD3A4) else Color(0xFFE8A86C),
+                        tint = if (granted) ClaudeColors.Success else ClaudeColors.Warning,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = if (granted) "Etkin" else "Izin gerekli",
+                        text = if (granted) "Etkin" else "İzin gerekli",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (granted) Color(0xFF6FD3A4) else Color(0xFFE8A86C)
+                        color = if (granted) ClaudeColors.Success else ClaudeColors.Warning
                     )
                 }
             }
             if (!granted) {
-                OutlinedButton(onClick = onAction) { Text(actionLabel) }
+                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = onAction) {
+                    Text(actionLabel)
+                }
             }
         }
     }

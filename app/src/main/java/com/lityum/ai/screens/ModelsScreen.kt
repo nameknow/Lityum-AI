@@ -41,12 +41,16 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lityum.ai.components.BrandIcon
+import com.lityum.ai.components.ClaudeColors
 import com.lityum.ai.data.ModelCatalog
 import com.lityum.ai.data.ModelCatalogItem
 import com.lityum.ai.data.ProviderId
 
 @Composable
-fun ModelsScreen(modifier: Modifier = Modifier) {
+fun ModelsScreen(
+    onOpenDrawer: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     // Strictly show only catalog-enabled providers (never Hugging Face or OpenRouter).
     val allowedProviders = remember { ProviderId.entries.filter { it.showInModelCatalog } }
@@ -59,68 +63,84 @@ fun ModelsScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier = modifier.fillMaxSize()) {
+        ScreenTopBar(title = "Modeller", onOpenDrawer = onOpenDrawer)
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
                 Text(
-                    text = "Modeller ve Fiyatlandirma",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "1M token basina USD ucretleri (Gemini, Anthropic, DeepSeek, OpenAI, Groq)",
+                    text = "1M token başına USD ücretleri (Gemini, Anthropic, DeepSeek, OpenAI, Groq)",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF9EA7BA)
+                    color = ClaudeColors.TextSecondary
                 )
             }
-        }
 
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = selectedProvider == null,
-                    onClick = { selectedProvider = null },
-                    label = { Text("Tumu") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF213152),
-                        selectedLabelColor = Color(0xFFD6E4FF)
-                    )
-                )
-                allowedProviders.forEach { provider ->
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilterChip(
-                        selected = selectedProvider == provider,
-                        onClick = {
-                            selectedProvider = if (selectedProvider == provider) null else provider
-                        },
-                        leadingIcon = { BrandIcon(provider = provider, size = 18.dp) },
-                        label = { Text(provider.displayName) },
+                        selected = selectedProvider == null,
+                        onClick = { selectedProvider = null },
+                        label = { Text("Tümü", style = MaterialTheme.typography.labelLarge) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF213152),
-                            selectedLabelColor = Color(0xFFD6E4FF)
+                            containerColor = ClaudeColors.Surface,
+                            labelColor = ClaudeColors.TextSecondary,
+                            selectedContainerColor = ClaudeColors.AccentSoft,
+                            selectedLabelColor = ClaudeColors.AccentText
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selectedProvider == null,
+                            borderColor = ClaudeColors.BorderSubtle,
+                            selectedBorderColor = ClaudeColors.Accent.copy(alpha = 0.5f)
                         )
                     )
+                    allowedProviders.forEach { provider ->
+                        val isSelected = selectedProvider == provider
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                selectedProvider = if (isSelected) null else provider
+                            },
+                            leadingIcon = { BrandIcon(provider = provider, size = 19.dp) },
+                            label = { Text(provider.displayName, style = MaterialTheme.typography.labelLarge) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = ClaudeColors.Surface,
+                                labelColor = ClaudeColors.TextSecondary,
+                                selectedContainerColor = ClaudeColors.AccentSoft,
+                                selectedLabelColor = ClaudeColors.AccentText
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = isSelected,
+                                borderColor = ClaudeColors.BorderSubtle,
+                                selectedBorderColor = ClaudeColors.Accent.copy(alpha = 0.5f)
+                            )
+                        )
+                    }
                 }
             }
-        }
 
-        items(filteredModels, key = { "${it.provider.name}:${it.modelId}" }) { item ->
-            ModelPricingCard(
-                item = item,
-                onCopyId = { modelId ->
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    clipboard?.setPrimaryClip(ClipData.newPlainText("Model ID", modelId))
-                    Toast.makeText(context, "Kopyalandi: $modelId", Toast.LENGTH_SHORT).show()
-                }
-            )
+            items(filteredModels, key = { "${it.provider.name}:${it.modelId}" }) { item ->
+                ModelPricingCard(
+                    item = item,
+                    onCopyId = { modelId ->
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("Model ID", modelId))
+                        Toast.makeText(context, "Kopyalandı: $modelId", Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
         }
     }
 }
@@ -132,23 +152,23 @@ private fun ModelPricingCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF151822),
-        border = BorderStroke(1.dp, Color(0xFF252B3B))
+        shape = RoundedCornerShape(16.dp),
+        color = ClaudeColors.Surface,
+        border = BorderStroke(1.dp, ClaudeColors.BorderSubtle)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                BrandIcon(provider = item.provider, size = 30.dp)
-                Column(modifier = Modifier.weight(1f)) {
+                BrandIcon(provider = item.provider, size = 32.dp)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -156,16 +176,16 @@ private fun ModelPricingCard(
                         Text(
                             text = item.displayName,
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
+                            color = ClaudeColors.TextPrimary
                         )
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = Color(0xFF1F2B47)
+                            color = ClaudeColors.AccentSoft
                         ) {
                             Text(
                                 text = item.tierTag,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF9AC0FF),
+                                color = ClaudeColors.AccentText,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
@@ -174,7 +194,7 @@ private fun ModelPricingCard(
                         text = item.modelId,
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = FontFamily.Monospace,
-                        color = Color(0xFF8C96AC)
+                        color = ClaudeColors.TextMuted
                     )
                 }
                 IconButton(
@@ -184,7 +204,7 @@ private fun ModelPricingCard(
                     Icon(
                         imageVector = Icons.Default.ContentCopy,
                         contentDescription = "Model ID kopyala",
-                        tint = Color(0xFFAAB4CA),
+                        tint = ClaudeColors.TextSecondary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -194,9 +214,9 @@ private fun ModelPricingCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                RatePill("Giris", item.inputPerMillionUsd, Color(0xFF1A2232), Modifier.weight(1f))
-                RatePill("Cikis", item.outputPerMillionUsd, Color(0xFF1A2232), Modifier.weight(1f))
-                RatePill("Onbellek", item.cachedInputUsd, Color(0xFF162722), Modifier.weight(1f))
+                RatePill("Giriş", item.inputPerMillionUsd, ClaudeColors.SurfaceElevated, Modifier.weight(1f))
+                RatePill("Çıkış", item.outputPerMillionUsd, ClaudeColors.SurfaceElevated, Modifier.weight(1f))
+                RatePill("Önbellek", item.cachedInputUsd, ClaudeColors.SuccessBg, Modifier.weight(1f))
             }
         }
     }
@@ -211,24 +231,24 @@ private fun RatePill(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(10.dp),
         color = containerColor
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF96A0B5)
+                color = ClaudeColors.TextSecondary
             )
-            Spacer(modifier = Modifier.size(1.dp))
+            Spacer(modifier = Modifier.size(2.dp))
             Text(
                 text = value,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFFE7ECF5)
+                color = ClaudeColors.TextPrimary
             )
         }
     }
