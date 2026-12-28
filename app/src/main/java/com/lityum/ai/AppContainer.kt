@@ -9,6 +9,7 @@ import com.lityum.ai.data.AppStorage
 import com.lityum.ai.data.ChatRepository
 import com.lityum.ai.data.KeystoreVault
 import com.lityum.ai.data.MemoryDatabase
+import com.lityum.ai.data.ModuleRepository
 import com.lityum.ai.data.SkillRepository
 import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.image.ImageGenTool
@@ -17,6 +18,8 @@ import com.lityum.ai.tools.mcp.McpHttpClient
 import com.lityum.ai.tools.mcp.McpRepository
 import com.lityum.ai.tools.mcp.McpTool
 import com.lityum.ai.tools.memory.MemoryTool
+import com.lityum.ai.tools.modules.ModuleSandboxRunner
+import com.lityum.ai.tools.modules.ModuleTool
 import com.lityum.ai.tools.skills.SkillManagerTool
 import com.lityum.ai.tools.web.WebSearchTool
 import kotlinx.coroutines.CompletableDeferred
@@ -44,6 +47,10 @@ class AppContainer(context: Context) {
     val skillRepository: SkillRepository by lazy { SkillRepository(appContext) }
     val mcpRepository: McpRepository by lazy { McpRepository(appContext, vault) }
     val mcpHttpClient: McpHttpClient by lazy { McpHttpClient(mcpRepository, httpClient) }
+    val moduleRepository: ModuleRepository by lazy { ModuleRepository(appContext) }
+    val moduleSandboxRunner: ModuleSandboxRunner by lazy {
+        ModuleSandboxRunner(appContext, moduleRepository)
+    }
 
     private val approvalLock = Any()
     private val _pendingMcpApproval = MutableStateFlow<McpApprovalRequest?>(null)
@@ -87,7 +94,8 @@ class AppContainer(context: Context) {
             ImageGenTool(storage, httpClient),
             SkillManagerTool(skillRepository),
             MemoryTool(memoryDatabase),
-            McpTool(mcpRepository, mcpHttpClient, ::requestMcpApproval)
+            McpTool(mcpRepository, mcpHttpClient, ::requestMcpApproval),
+            ModuleTool(moduleRepository, moduleSandboxRunner)
         ).associateBy { it.name }
     }
 
@@ -100,7 +108,8 @@ class AppContainer(context: Context) {
             tools = tools,
             skillRepository = skillRepository,
             memoryDatabase = memoryDatabase,
-            mcpRepository = mcpRepository
+            mcpRepository = mcpRepository,
+            moduleRepository = moduleRepository
         )
     }
 

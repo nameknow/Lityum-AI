@@ -19,7 +19,8 @@ object PromptCacheBuilder {
         enabledSkills: List<LityumSkill> = emptyList(),
         activeSlashSkill: LityumSkill? = null,
         memoryIndex: String = "",
-        mcpIndex: String = ""
+        mcpIndex: String = "",
+        modulesIndex: String = ""
     ): String {
         val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z", Locale.US)
         val nowText = ZonedDateTime.now().format(formatter)
@@ -52,17 +53,22 @@ object PromptCacheBuilder {
         if (trimmedMcp.isNotEmpty()) {
             sb.append("\nMCP:\n").append(trimmedMcp)
         }
+        val trimmedModules = modulesIndex.trim()
+        if (trimmedModules.isNotEmpty()) {
+            sb.append("\n[Modules]\n").append(trimmedModules)
+        }
         return sb.toString()
     }
 
     /**
-     * Layer-1 compact tool declarations only; omits unconfigured tools (Image API, MCP)
+     * Layer-1 compact tool declarations only; omits unconfigured tools (Image API, MCP, Modules)
      * so normal turns stay lightweight and models never hallucinate unavailable tools.
      */
     fun buildCompactToolSpecs(
         webSearchEnabled: Boolean = true,
         imageApiReady: Boolean = false,
-        mcpEnabled: Boolean = false
+        mcpEnabled: Boolean = false,
+        modulesEnabled: Boolean = false
     ): List<LlmToolSpec> {
         val guideTargets = buildList {
             if (webSearchEnabled) add("web_search")
@@ -70,6 +76,7 @@ object PromptCacheBuilder {
             add("manage_skills")
             add("memory_tool")
             if (mcpEnabled) add("mcp_tool")
+            if (modulesEnabled) add("module_tool")
         }.joinToString(", ")
 
         return buildList {
@@ -118,6 +125,15 @@ object PromptCacheBuilder {
                         name = "mcp_tool",
                         description = "List, inspect, or call tools on configured MCP servers.",
                         parametersSchemaJson = """{"type":"object","properties":{"action":{"type":"string"},"server":{"type":"string"},"tool_name":{"type":"string"},"arguments":{"type":"object"}},"required":["action"]}"""
+                    )
+                )
+            }
+            if (modulesEnabled) {
+                add(
+                    LlmToolSpec(
+                        name = "module_tool",
+                        description = "Describe or run installed on-device deterministic modules (list|describe|run).",
+                        parametersSchemaJson = """{"type":"object","properties":{"action":{"type":"string"},"id":{"type":"string"},"params":{"type":"object"}},"required":["action"]}"""
                     )
                 )
             }

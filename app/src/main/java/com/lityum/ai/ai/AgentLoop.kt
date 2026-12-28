@@ -7,6 +7,8 @@ import com.lityum.ai.data.ChatMessage
 import com.lityum.ai.data.LityumSkill
 import com.lityum.ai.data.MemoryDatabase
 import com.lityum.ai.data.MemoryQuerySanitizer
+import com.lityum.ai.data.ModuleRepository
+import com.lityum.ai.data.ModuleValidator
 import com.lityum.ai.data.ProviderId
 import com.lityum.ai.data.SkillRepository
 import com.lityum.ai.data.WebSource
@@ -46,7 +48,8 @@ class AgentLoop(
     private val tools: Map<String, LityumTool>,
     private val skillRepository: SkillRepository,
     private val memoryDatabase: MemoryDatabase,
-    private val mcpRepository: McpRepository
+    private val mcpRepository: McpRepository,
+    private val moduleRepository: ModuleRepository
 ) {
     fun runTurn(
         profile: ApiProfile,
@@ -64,21 +67,25 @@ class AgentLoop(
         val imageApiReady = imgCfg.hasKey &&
             (imgCfg.provider != ProviderId.CLOUDFLARE || imgCfg.accountId.isNotBlank())
         val enabledMcp = mcpRepository.enabledServers()
+        val enabledModules = moduleRepository.enabledModules()
         val client = clientFor(profile.provider)
         val staticPrefix = PromptCacheBuilder.buildStaticSystemPrefix()
         val memoryIndex = MemoryQuerySanitizer.formatPromptIndex(memoryDatabase.activeMemories.value)
         val mcpIndex = McpProtocolHelper.formatCompactPromptIndex(enabledMcp)
+        val modulesIndex = ModuleValidator.formatPromptIndex(enabledModules)
         val dynamicSuffix = PromptCacheBuilder.buildDynamicContextSuffix(
             customMemory = currentSettings.customMemory,
             enabledSkills = skillRepository.autoModelSkills(),
             activeSlashSkill = activeSlashSkill,
             memoryIndex = memoryIndex,
-            mcpIndex = mcpIndex
+            mcpIndex = mcpIndex,
+            modulesIndex = modulesIndex
         )
         val toolSpecs = PromptCacheBuilder.buildCompactToolSpecs(
             webSearchEnabled = currentSettings.webSearchEnabled,
             imageApiReady = imageApiReady,
-            mcpEnabled = enabledMcp.isNotEmpty()
+            mcpEnabled = enabledMcp.isNotEmpty(),
+            modulesEnabled = enabledModules.isNotEmpty()
         )
         val llmMessages = AgentHistoryBuilder.convertHistory(history).toMutableList()
 

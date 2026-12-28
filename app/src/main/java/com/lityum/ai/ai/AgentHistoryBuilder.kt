@@ -54,6 +54,7 @@ internal object AgentHistoryBuilder {
         "manage_skills" -> "Beceriler güncelleniyor..."
         "memory_tool" -> "Hafıza taranıyor..."
         "mcp_tool" -> "MCP aracı çalıştırılıyor..."
+        "module_tool" -> "Modül motoru çalıştırılıyor..."
         else -> "$name çalıştırılıyor..."
     }
 

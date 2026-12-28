@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Settings
@@ -47,6 +48,7 @@ import com.lityum.ai.data.Conversation
 enum class AppSection(val label: String, val icon: ImageVector) {
     CHAT("Sohbet", Icons.AutoMirrored.Filled.Chat),
     SKILLS("Beceriler", Icons.Default.AutoAwesome),
+    MODULES("Modüller", Icons.Default.Extension),
     MCP("MCP", Icons.Default.Hub),
     MODELS("Modeller", Icons.AutoMirrored.Filled.ViewList),
     API("API", Icons.Default.Key),
