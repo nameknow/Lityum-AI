@@ -7,11 +7,9 @@ import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.ToolExecutionResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import com.lityum.ai.ai.JsonSafe
+import com.lityum.ai.ai.arr
+import com.lityum.ai.ai.asPrim
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URI
@@ -22,8 +20,6 @@ import java.util.concurrent.TimeUnit
 class WebSearchTool(
     private val httpClient: OkHttpClient
 ) : LityumTool {
-    private val json = Json { ignoreUnknownKeys = true }
-
     override val name: String = "web_search"
     override val oneLineSummary: String =
         "Search the web using 1-3 focused queries you write yourself (never copy-paste raw user prompts)."
@@ -38,15 +34,15 @@ Returns: Numbered search results (title, URL, snippet) plus extracted readable p
     private data class SearchHit(val title: String, val url: String, val snippet: String)
 
     override suspend fun execute(argumentsJson: String): ToolExecutionResult = withContext(Dispatchers.IO) {
-        val obj = runCatching { json.parseToJsonElement(argumentsJson).jsonObject }.getOrNull()
+        val obj = JsonSafe.parseObjectOrNull(argumentsJson)
             ?: return@withContext ToolExecutionResult("", name, "Hata: Geçersiz JSON parametreleri.", isError = true)
 
-        val queries = obj["queries"]?.jsonArray
-            ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+        val queries = obj.arr("queries")
+            ?.mapNotNull { it.asPrim()?.content?.trim()?.takeIf(String::isNotEmpty) }
             ?.take(3)
             .orEmpty()
-        val fetchUrls = obj["fetch_urls"]?.jsonArray
-            ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf { u -> u.startsWith("http://") || u.startsWith("https://") } }
+        val fetchUrls = obj.arr("fetch_urls")
+            ?.mapNotNull { it.asPrim()?.content?.trim()?.takeIf { u -> u.startsWith("http://") || u.startsWith("https://") } }
             ?.take(2)
             .orEmpty()
 

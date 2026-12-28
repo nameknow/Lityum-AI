@@ -11,10 +11,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -75,58 +71,57 @@ class AnthropicClient(
 
         httpClient.streamSse(httpReq) { eventType, data ->
             if (data.isBlank() || data == "[DONE]") return@streamSse
-            val root = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return@streamSse
-            val resolvedType = eventType ?: root["type"]?.jsonPrimitive?.contentOrNull
+            val root = JsonSafe.parseObjectOrNull(data) ?: return@streamSse
+            val resolvedType = eventType ?: root.str("type")
             when (resolvedType) {
                 "message_start" -> {
-                    val usage = root["message"]?.jsonObject?.get("usage")?.jsonObject
-                    inputTokens = usage?.get("input_tokens")?.jsonPrimitive?.intOrNull ?: inputTokens
-                    cachedTokens = usage?.get("cache_read_input_tokens")?.jsonPrimitive?.intOrNull ?: cachedTokens
+                    val usage = root.obj("message")?.obj("usage")
+                    inputTokens = usage?.int("input_tokens") ?: inputTokens
+                    cachedTokens = usage?.int("cache_read_input_tokens") ?: cachedTokens
                 }
                 "content_block_start" -> {
-                    val index = root["index"]?.jsonPrimitive?.intOrNull ?: return@streamSse
-                    val block = root["content_block"]?.jsonObject ?: return@streamSse
-                    if (block["type"]?.jsonPrimitive?.contentOrNull == "tool_use") {
-                        val id = block["id"]?.jsonPrimitive?.contentOrNull ?: "tool_$index"
-                        val name = block["name"]?.jsonPrimitive?.contentOrNull ?: return@streamSse
+                    val index = root.int("index") ?: return@streamSse
+                    val block = root.obj("content_block") ?: return@streamSse
+                    if (block.str("type") == "tool_use") {
+                        val id = block.str("id") ?: "tool_$index"
+                        val name = block.str("name") ?: return@streamSse
                         activeTools[index] = PendingToolBlock(id, name)
                     }
                 }
                 "content_block_delta" -> {
-                    val index = root["index"]?.jsonPrimitive?.intOrNull ?: 0
-                    val delta = root["delta"]?.jsonObject ?: return@streamSse
-                    when (delta["type"]?.jsonPrimitive?.contentOrNull) {
+                    val index = root.int("index") ?: 0
+                    val delta = root.obj("delta") ?: return@streamSse
+                    when (delta.str("type")) {
                         "text_delta" -> {
-                            delta["text"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }?.let {
+                            delta.str("text")?.takeIf { it.isNotEmpty() }?.let {
                                 emitEvent(LlmStreamEvent.TextDelta(it))
                             }
                         }
                         "thinking_delta" -> {
-                            delta["thinking"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }?.let {
+                            delta.str("thinking")?.takeIf { it.isNotEmpty() }?.let {
                                 emitEvent(LlmStreamEvent.ThinkingDelta(it))
                             }
                         }
                         "input_json_delta" -> {
-                            delta["partial_json"]?.jsonPrimitive?.contentOrNull?.let { part ->
+                            delta.str("partial_json")?.let { part ->
                                 activeTools[index]?.args?.append(part)
                             }
                         }
                     }
                 }
                 "content_block_stop" -> {
-                    val index = root["index"]?.jsonPrimitive?.intOrNull ?: return@streamSse
+                    val index = root.int("index") ?: return@streamSse
                     val pending = activeTools.remove(index) ?: return@streamSse
                     val argsJson = pending.args.toString().ifBlank { "{}" }
                     emitEvent(LlmStreamEvent.ToolCallReady(ToolInvocation(pending.id, pending.name, argsJson)))
                 }
                 "message_delta" -> {
-                    val usage = root["usage"]?.jsonObject
-                    outputTokens = usage?.get("output_tokens")?.jsonPrimitive?.intOrNull ?: outputTokens
+                    val usage = root.obj("usage")
+                    outputTokens = usage?.int("output_tokens") ?: outputTokens
                     emitEvent(LlmStreamEvent.UsageInfo(inputTokens, outputTokens, cachedTokens))
                 }
                 "error" -> {
-                    val msg = root["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
-                        ?: "Anthropic akış hatası"
+                    val msg = root.obj("error")?.str("message") ?: "Anthropic akış hatası"
                     emitEvent(LlmStreamEvent.Error(msg))
                     return@streamSse
                 }

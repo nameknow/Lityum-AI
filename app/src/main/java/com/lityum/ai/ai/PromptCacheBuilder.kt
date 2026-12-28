@@ -132,7 +132,7 @@ object PromptCacheBuilder {
                 add(
                     LlmToolSpec(
                         name = "module_tool",
-                        description = "On-device modules: action=describe(id) | run(id,params) | batch(calls:[{id,params}]) | list.",
+                        description = "On-device modules: describe(id) first if schema unknown, then run(id,params) or batch(calls:[{id,params}]).",
                         parametersSchemaJson = """{"type":"object","properties":{"action":{"type":"string"},"id":{"type":"string"},"params":{"type":"object"},"calls":{"type":"array","items":{"type":"object"}}},"required":["action"]}"""
                     )
                 )

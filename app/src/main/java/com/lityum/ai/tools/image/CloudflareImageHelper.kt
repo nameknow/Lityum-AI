@@ -1,12 +1,11 @@
 package com.lityum.ai.tools.image
 
 import android.util.Base64
+import com.lityum.ai.ai.JsonSafe
+import com.lityum.ai.ai.obj
+import com.lityum.ai.ai.str
 import com.lityum.ai.data.ProviderId
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -15,7 +14,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 object CloudflareImageHelper {
-    private val json = Json { ignoreUnknownKeys = true }
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
     fun buildEndpointUrl(accountId: String, modelId: String): String {
@@ -36,10 +34,10 @@ object CloudflareImageHelper {
     }
 
     fun extractBase64Image(responseJson: String): String? {
-        val root = runCatching { json.parseToJsonElement(responseJson).jsonObject }.getOrNull() ?: return null
-        val fromResult = root["result"]?.jsonObject?.get("image")?.jsonPrimitive?.contentOrNull
+        val root = JsonSafe.parseObjectOrNull(responseJson) ?: return null
+        val fromResult = root.obj("result")?.str("image")
         if (!fromResult.isNullOrBlank()) return fromResult
-        return root["image"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        return root.str("image")?.takeIf { it.isNotBlank() }
     }
 
     fun detectImageMime(bytes: ByteArray, fallback: String = "image/jpeg"): String {

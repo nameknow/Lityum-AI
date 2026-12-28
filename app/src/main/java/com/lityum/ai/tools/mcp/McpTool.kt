@@ -2,11 +2,9 @@ package com.lityum.ai.tools.mcp
 
 import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.ToolExecutionResult
-import kotlinx.serialization.json.Json
+import com.lityum.ai.ai.JsonSafe
+import com.lityum.ai.ai.str as safeStr
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.util.Locale
 import java.util.UUID
 
@@ -15,8 +13,6 @@ class McpTool(
     private val client: McpHttpClient,
     private val requestApproval: suspend (McpApprovalRequest) -> Boolean
 ) : LityumTool {
-
-    private val json = Json { ignoreUnknownKeys = true }
 
     override val name: String = "mcp_tool"
     override val oneLineSummary: String =
@@ -36,7 +32,7 @@ Parameters (JSON):
 - arguments (object, optional for call): JSON object matching the tool's inputSchema."""
 
     override suspend fun execute(argumentsJson: String): ToolExecutionResult {
-        val obj = runCatching { json.parseToJsonElement(argumentsJson).jsonObject }.getOrNull()
+        val obj = JsonSafe.parseObjectOrNull(argumentsJson)
             ?: return error("Geçersiz JSON parametreleri.")
 
         val action = obj.str("action")?.lowercase(Locale.ROOT).orEmpty()
@@ -147,7 +143,7 @@ Parameters (JSON):
     }
 
     private fun JsonObject.str(key: String): String? =
-        this[key]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        this.safeStr(key)?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun ok(text: String) = ToolExecutionResult("", name, text, isError = false)
     private fun error(text: String) = ToolExecutionResult("", name, "Hata: $text", isError = true)

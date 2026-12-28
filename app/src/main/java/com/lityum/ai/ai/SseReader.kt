@@ -3,17 +3,11 @@ package com.lityum.ai.ai
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 
 class LlmHttpException(val code: Int, message: String) : IOException(message)
-
-private val errorJson = Json { ignoreUnknownKeys = true }
 
 fun isRetryableHttpCode(code: Int?): Boolean =
     code == 429 || code == 500 || code == 502 || code == 503 || code == 504
@@ -28,7 +22,9 @@ fun isRetryableStreamError(httpCode: Int?, message: String?): Boolean {
         lower.contains("high demand") ||
         lower.contains("overloaded") ||
         lower.contains("temporarily unavailable") ||
-        lower.contains("try again later")
+        lower.contains("try again later") ||
+        lower.contains("timeout") ||
+        lower.contains("connection reset")
 }
 
 /**
@@ -88,22 +84,20 @@ suspend fun OkHttpClient.streamSse(
 }
 
 fun parseErrorMessage(code: Int, rawBody: String): String {
-    val parsed = runCatching {
-        val root = errorJson.parseToJsonElement(rawBody).jsonObject
-        val errObj = root["error"]?.jsonObject
-        val baseMsg = errObj?.get("message")?.jsonPrimitive?.contentOrNull
-            ?: root["message"]?.jsonPrimitive?.contentOrNull
-            ?: root["error"]?.jsonPrimitive?.contentOrNull
-        val meta = errObj?.get("metadata")?.jsonObject
-        val provider = meta?.get("provider_name")?.jsonPrimitive?.contentOrNull
-        val rawDetail = meta?.get("raw")?.jsonPrimitive?.contentOrNull?.take(180)
-        when {
-            !rawDetail.isNullOrBlank() && !provider.isNullOrBlank() -> "$provider: $rawDetail"
-            !rawDetail.isNullOrBlank() -> rawDetail
-            !baseMsg.isNullOrBlank() && !provider.isNullOrBlank() -> "$baseMsg ($provider)"
-            else -> baseMsg
-        }
-    }.getOrNull()
+    val root = JsonSafe.parseObjectOrNull(rawBody)
+    val errObj = root?.obj("error")
+    val baseMsg = errObj?.str("message")
+        ?: root?.str("message")
+        ?: root?.str("error")
+    val meta = errObj?.obj("metadata")
+    val provider = meta?.str("provider_name")
+    val rawDetail = meta?.str("raw")?.take(180)
+    val parsed = when {
+        !rawDetail.isNullOrBlank() && !provider.isNullOrBlank() -> "$provider: $rawDetail"
+        !rawDetail.isNullOrBlank() -> rawDetail
+        !baseMsg.isNullOrBlank() && !provider.isNullOrBlank() -> "$baseMsg ($provider)"
+        else -> baseMsg
+    }
     val detail = parsed?.takeIf { it.isNotBlank() }
         ?: rawBody.trim().take(280).ifBlank { "HTTP $code hatası" }
     return "API Hatası ($code): $detail"

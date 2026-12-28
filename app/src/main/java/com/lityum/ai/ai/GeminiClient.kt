@@ -11,14 +11,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -79,33 +73,31 @@ class GeminiClient(
 
         httpClient.streamSse(httpReq) { _, data ->
             if (data.isBlank() || data == "[DONE]") return@streamSse
-            val root = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return@streamSse
-            root["error"]?.jsonObject?.let { err ->
-                val msg = err["message"]?.jsonPrimitive?.contentOrNull ?: "Gemini akış hatası"
-                emitEvent(LlmStreamEvent.Error(msg, err["code"]?.jsonPrimitive?.intOrNull))
+            val root = JsonSafe.parseObjectOrNull(data) ?: return@streamSse
+            root.obj("error")?.let { err ->
+                val msg = err.str("message") ?: "Gemini akış hatası"
+                emitEvent(LlmStreamEvent.Error(msg, err.int("code")))
                 return@streamSse
             }
 
-            root["usageMetadata"]?.jsonObject?.let { usage ->
-                val input = usage["promptTokenCount"]?.jsonPrimitive?.intOrNull ?: 0
-                val output = usage["candidatesTokenCount"]?.jsonPrimitive?.intOrNull ?: 0
-                val cached = usage["cachedContentTokenCount"]?.jsonPrimitive?.intOrNull ?: 0
+            root.obj("usageMetadata")?.let { usage ->
+                val input = usage.int("promptTokenCount") ?: 0
+                val output = usage.int("candidatesTokenCount") ?: 0
+                val cached = usage.int("cachedContentTokenCount") ?: 0
                 emitEvent(LlmStreamEvent.UsageInfo(input, output, cached))
             }
 
-            val parts = root["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
-                ?.get("content")?.jsonObject
-                ?.get("parts")?.jsonArray ?: return@streamSse
+            val parts = root.arr("candidates")?.firstOrNull().asObj()
+                ?.obj("content")?.arr("parts") ?: return@streamSse
 
             for (element in parts) {
-                val part = element as? JsonObject ?: continue
-                val isThought = part["thought"]?.jsonPrimitive?.booleanOrNull == true
-                val partSig = part["thoughtSignature"]?.jsonPrimitive?.contentOrNull
-                    ?: part["thought_signature"]?.jsonPrimitive?.contentOrNull
+                val part = element.asObj() ?: continue
+                val isThought = part.bool("thought") == true
+                val partSig = part.str("thoughtSignature") ?: part.str("thought_signature")
                 if (!partSig.isNullOrBlank()) {
                     carriedThoughtSig = partSig
                 }
-                val text = part["text"]?.jsonPrimitive?.contentOrNull
+                val text = part.str("text")
                 if (!text.isNullOrEmpty()) {
                     if (isThought) {
                         if (request.thinkingEffort != ThinkingEffort.OFF) {
@@ -115,9 +107,9 @@ class GeminiClient(
                         emitEvent(LlmStreamEvent.TextDelta(text))
                     }
                 }
-                part["functionCall"]?.jsonObject?.let { fc ->
-                    val name = fc["name"]?.jsonPrimitive?.contentOrNull ?: return@let
-                    val id = fc["id"]?.jsonPrimitive?.contentOrNull ?: "gem_${UUID.randomUUID().toString().take(8)}"
+                part.obj("functionCall")?.let { fc ->
+                    val name = fc.str("name") ?: return@let
+                    val id = fc.str("id") ?: "gem_${UUID.randomUUID().toString().take(8)}"
                     val args = fc["args"]?.toString() ?: "{}"
                     emitEvent(
                         LlmStreamEvent.ToolCallReady(
@@ -130,9 +122,9 @@ class GeminiClient(
                         )
                     )
                 }
-                part["inlineData"]?.jsonObject?.let { inline ->
-                    val b64 = inline["data"]?.jsonPrimitive?.contentOrNull ?: return@let
-                    val mime = inline["mimeType"]?.jsonPrimitive?.contentOrNull ?: "image/png"
+                part.obj("inlineData")?.let { inline ->
+                    val b64 = inline.str("data") ?: return@let
+                    val mime = inline.str("mimeType") ?: "image/png"
                     val bytes = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull() ?: return@let
                     emitEvent(LlmStreamEvent.InlineImageReceived(bytes, mime))
                 }

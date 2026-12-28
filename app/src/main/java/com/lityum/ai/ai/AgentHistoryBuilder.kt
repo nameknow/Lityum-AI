@@ -3,14 +3,8 @@ package com.lityum.ai.ai
 import com.lityum.ai.data.ChatMessage
 import com.lityum.ai.data.MessageRole
 import com.lityum.ai.tools.LityumTool
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 internal object AgentHistoryBuilder {
-    private val json = Json { ignoreUnknownKeys = true }
-
     fun convertHistory(history: List<ChatMessage>): List<LlmMessage> =
         history.filterNot { it.isError }.mapNotNull { msg ->
             when (msg.role) {
@@ -40,9 +34,7 @@ internal object AgentHistoryBuilder {
         }
 
     fun resolveToolGuide(argsJson: String, tools: Map<String, LityumTool>): String {
-        val toolName = runCatching {
-            json.parseToJsonElement(argsJson).jsonObject["tool_name"]?.jsonPrimitive?.contentOrNull
-        }.getOrNull()?.trim().orEmpty()
+        val toolName = JsonSafe.parseObjectOrNull(argsJson)?.str("tool_name")?.trim().orEmpty()
         val tool = tools[toolName]
             ?: return "Bilinmeyen araç: '$toolName'. Mevcut araçlar: ${tools.keys.joinToString(", ")}"
         return tool.detailedGuide

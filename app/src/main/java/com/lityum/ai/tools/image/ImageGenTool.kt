@@ -1,19 +1,20 @@
 package com.lityum.ai.tools.image
 
 import android.util.Base64
+import com.lityum.ai.ai.JsonSafe
+import com.lityum.ai.ai.arr
+import com.lityum.ai.ai.asObj
+import com.lityum.ai.ai.obj
+import com.lityum.ai.ai.str
 import com.lityum.ai.data.AppStorage
 import com.lityum.ai.data.ProviderId
 import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.ToolExecutionResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -24,7 +25,6 @@ class ImageGenTool(
     private val storage: AppStorage,
     private val httpClient: OkHttpClient
 ) : LityumTool {
-    private val json = Json { ignoreUnknownKeys = true }
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
     override val name: String = "generate_image"
@@ -41,10 +41,10 @@ Returns: Confirmation message with local saved file path (the app automatically 
     private data class GeneratedImageData(val bytes: ByteArray, val mimeType: String)
 
     override suspend fun execute(argumentsJson: String): ToolExecutionResult = withContext(Dispatchers.IO) {
-        val obj = runCatching { json.parseToJsonElement(argumentsJson).jsonObject }.getOrNull()
+        val obj = JsonSafe.parseObjectOrNull(argumentsJson)
             ?: return@withContext ToolExecutionResult("", name, "Hata: Gecersiz JSON parametreleri.", isError = true)
-        val prompt = obj["prompt"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        val aspectRatio = obj["aspect_ratio"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { "1:1" }
+        val prompt = obj.str("prompt")?.trim().orEmpty()
+        val aspectRatio = obj.str("aspect_ratio")?.trim().orEmpty().ifBlank { "1:1" }
         if (prompt.isEmpty()) {
             return@withContext ToolExecutionResult("", name, "Hata: Gorsel istemi (prompt) bos olamaz.", isError = true)
         }
@@ -118,11 +118,11 @@ Returns: Confirmation message with local saved file path (the app automatically 
                 })
             }.toString()
             val text = executePostJson(url, body, mapOf("x-goog-api-key" to apiKey))
-            val pred = json.parseToJsonElement(text).jsonObject["predictions"]?.jsonArray?.firstOrNull()?.jsonObject
+            val pred = JsonSafe.parseObjectOrNull(text)?.arr("predictions")?.firstOrNull().asObj()
                 ?: throw IllegalStateException("Imagen yanitinda gorsel verisi bulunamadi.")
-            val b64 = pred["bytesBase64Encoded"]?.jsonPrimitive?.contentOrNull
+            val b64 = pred.str("bytesBase64Encoded")
                 ?: throw IllegalStateException("bytesBase64Encoded eksik.")
-            val mime = pred["mimeType"]?.jsonPrimitive?.contentOrNull ?: "image/png"
+            val mime = pred.str("mimeType") ?: "image/png"
             GeneratedImageData(Base64.decode(b64, Base64.DEFAULT), mime)
         } else {
             val url = "${ProviderId.GEMINI.baseUrl}/models/$modelId:generateContent"
@@ -134,20 +134,20 @@ Returns: Confirmation message with local saved file path (the app automatically 
                 })
                 put("generationConfig", buildJsonObject {
                     put("responseModalities", buildJsonArray {
-                        add(kotlinx.serialization.json.JsonPrimitive("IMAGE"))
-                        add(kotlinx.serialization.json.JsonPrimitive("TEXT"))
+                        add(JsonPrimitive("IMAGE"))
+                        add(JsonPrimitive("TEXT"))
                     })
                 })
             }.toString()
             val text = executePostJson(url, body, mapOf("x-goog-api-key" to apiKey))
-            val parts = json.parseToJsonElement(text).jsonObject["candidates"]?.jsonArray
-                ?.firstOrNull()?.jsonObject?.get("content")?.jsonObject?.get("parts")?.jsonArray
+            val parts = JsonSafe.parseObjectOrNull(text)?.arr("candidates")
+                ?.firstOrNull().asObj()?.obj("content")?.arr("parts")
                 ?: throw IllegalStateException("Gemini gorsel yaniti bos.")
-            val inline = parts.mapNotNull { it.jsonObject["inlineData"]?.jsonObject }.firstOrNull()
+            val inline = parts.mapNotNull { it.asObj()?.obj("inlineData") }.firstOrNull()
                 ?: throw IllegalStateException("Yanitta inlineData gorseli bulunamadi.")
-            val b64 = inline["data"]?.jsonPrimitive?.contentOrNull
+            val b64 = inline.str("data")
                 ?: throw IllegalStateException("Gorsel Base64 verisi bos.")
-            val mime = inline["mimeType"]?.jsonPrimitive?.contentOrNull ?: "image/png"
+            val mime = inline.str("mimeType") ?: "image/png"
             GeneratedImageData(Base64.decode(b64, Base64.DEFAULT), mime)
         }
     }
@@ -165,12 +165,12 @@ Returns: Confirmation message with local saved file path (the app automatically 
             put("size", size)
         }.toString()
         val text = executePostJson("${ProviderId.OPENAI.baseUrl}/images/generations", body, mapOf("Authorization" to "Bearer $apiKey"))
-        val item = json.parseToJsonElement(text).jsonObject["data"]?.jsonArray?.firstOrNull()?.jsonObject
+        val item = JsonSafe.parseObjectOrNull(text)?.arr("data")?.firstOrNull().asObj()
             ?: throw IllegalStateException("OpenAI gorsel yaniti bos.")
-        item["b64_json"]?.jsonPrimitive?.contentOrNull?.let { b64 ->
+        item.str("b64_json")?.let { b64 ->
             return GeneratedImageData(Base64.decode(b64, Base64.DEFAULT), "image/png")
         }
-        val imgUrl = item["url"]?.jsonPrimitive?.contentOrNull
+        val imgUrl = item.str("url")
             ?: throw IllegalStateException("OpenAI yanitinda ne b64_json ne url var.")
         return downloadImage(imgUrl)
     }
@@ -199,8 +199,8 @@ Returns: Confirmation message with local saved file path (the app automatically 
         val body = buildJsonObject {
             put("model", modelId)
             put("modalities", buildJsonArray {
-                add(kotlinx.serialization.json.JsonPrimitive("image"))
-                add(kotlinx.serialization.json.JsonPrimitive("text"))
+                add(JsonPrimitive("image"))
+                add(JsonPrimitive("text"))
             })
             put("messages", buildJsonArray {
                 add(buildJsonObject {
@@ -218,11 +218,11 @@ Returns: Confirmation message with local saved file path (the app automatically 
                 "X-Title" to "Lityum AI"
             )
         )
-        val msg = json.parseToJsonElement(text).jsonObject["choices"]?.jsonArray
-            ?.firstOrNull()?.jsonObject?.get("message")?.jsonObject
+        val msg = JsonSafe.parseObjectOrNull(text)?.arr("choices")
+            ?.firstOrNull().asObj()?.obj("message")
             ?: throw IllegalStateException("OpenRouter yaniti bos.")
-        val urlValue = msg["images"]?.jsonArray?.firstOrNull()?.jsonObject
-            ?.get("image_url")?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
+        val urlValue = msg.arr("images")?.firstOrNull().asObj()
+            ?.obj("image_url")?.str("url")
             ?: throw IllegalStateException("OpenRouter yanitinda gorsel URL'si bulunamadi.")
         return if (urlValue.startsWith("data:")) {
             val mime = urlValue.substringAfter("data:").substringBefore(";").ifBlank { "image/png" }

@@ -5,19 +5,15 @@ import com.lityum.ai.data.MemoryLevel
 import com.lityum.ai.data.MemoryQuerySanitizer
 import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.ToolExecutionResult
-import kotlinx.serialization.json.Json
+import com.lityum.ai.ai.JsonSafe
+import com.lityum.ai.ai.int
+import com.lityum.ai.ai.str as safeStr
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.util.Locale
 
 class MemoryTool(
     private val memoryDb: MemoryDatabase
 ) : LityumTool {
-
-    private val json = Json { ignoreUnknownKeys = true }
 
     override val name: String = "memory_tool"
     override val oneLineSummary: String =
@@ -42,7 +38,7 @@ Parameters (JSON):
 - l2 (save): Full detail text (max 3000 chars)."""
 
     override suspend fun execute(argumentsJson: String): ToolExecutionResult {
-        val obj = runCatching { json.parseToJsonElement(argumentsJson).jsonObject }.getOrNull()
+        val obj = JsonSafe.parseObjectOrNull(argumentsJson)
             ?: return error("Geçersiz JSON parametreleri.")
 
         val action = obj.str("action")?.lowercase(Locale.ROOT).orEmpty()
@@ -63,7 +59,7 @@ Parameters (JSON):
     private fun handleSearch(obj: JsonObject): ToolExecutionResult {
         val query = obj.str("query").orEmpty()
         if (query.isBlank()) return error("search için query parametresi gerekli.")
-        val limit = (obj["limit"]?.jsonPrimitive?.intOrNull ?: 5).coerceIn(1, 10)
+        val limit = (obj.int("limit") ?: 5).coerceIn(1, 10)
 
         val memHits = memoryDb.searchMemories(query, limit)
         val chatHits = memoryDb.searchChats(query, limit)
@@ -130,7 +126,7 @@ Parameters (JSON):
     }
 
     private fun handleList(obj: JsonObject): ToolExecutionResult {
-        val limit = (obj["limit"]?.jsonPrimitive?.intOrNull ?: 15).coerceIn(1, 30)
+        val limit = (obj.int("limit") ?: 15).coerceIn(1, 30)
         val items = memoryDb.listActiveMemories(limit)
         if (items.isEmpty()) return ok("Henüz yapılandırılmış hafıza kaydı yok.")
         val index = MemoryQuerySanitizer.formatPromptIndex(items, maxItems = limit)
@@ -144,7 +140,7 @@ Parameters (JSON):
     }
 
     private fun JsonObject.str(key: String): String? =
-        this[key]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        this.safeStr(key)?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun cap(text: String): String =
         if (text.length <= MAX_OUTPUT_CHARS) text else text.take(MAX_OUTPUT_CHARS) + "\n...[kesildi]"

@@ -1,12 +1,12 @@
 package com.lityum.ai.data
 
+import com.lityum.ai.ai.asObj
+import com.lityum.ai.ai.asPrim
+import com.lityum.ai.ai.arr
+import com.lityum.ai.ai.obj
+import com.lityum.ai.ai.str
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 object ModuleValidator {
@@ -94,28 +94,27 @@ object ModuleValidator {
     }
 
     fun formatCompactSchema(schema: JsonObject): String {
-        val props = runCatching { schema["properties"]?.jsonObject }.getOrNull()
-            ?: return schema.toString().take(600)
+        val props = schema.obj("properties") ?: return schema.toString().take(800)
         if (props.isEmpty()) return "{}"
 
-        val requiredSet = runCatching {
-            schema["required"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.toSet()
-        }.getOrNull().orEmpty()
+        val requiredSet = schema.arr("required")
+            ?.mapNotNull { it.asPrim()?.content }
+            ?.toSet()
+            .orEmpty()
 
         return buildString {
             props.entries.forEachIndexed { idx, (key, element) ->
                 if (idx > 0) append('\n')
-                val propObj = element as? JsonObject
-                val type = propObj?.get("type")?.jsonPrimitive?.contentOrNull ?: "any"
+                val propObj = element.asObj()
+                val type = propObj?.str("type") ?: "any"
                 val reqMark = if (key in requiredSet) "*" else ""
-                val enumVals = (propObj?.get("enum") as? JsonArray)
-                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                val enumVals = propObj?.arr("enum")?.mapNotNull { it.asPrim()?.content }
                 append(key).append(reqMark).append(':').append(type)
                 if (!enumVals.isNullOrEmpty()) {
                     append('[').append(enumVals.joinToString("|")).append(']')
                 } else {
-                    val hint = propObj?.get("description")?.jsonPrimitive?.contentOrNull
-                        ?.replace('\n', ' ')?.trim()?.take(110)
+                    val hint = propObj?.str("description")
+                        ?.replace('\n', ' ')?.trim()?.take(450)
                     if (!hint.isNullOrBlank()) {
                         append(" — ").append(hint)
                     }
@@ -125,11 +124,12 @@ object ModuleValidator {
     }
 
     private fun formatInlineParamHint(schema: JsonObject): String {
-        val props = runCatching { schema["properties"]?.jsonObject }.getOrNull() ?: return ""
+        val props = schema.obj("properties") ?: return ""
         if (props.isEmpty()) return ""
-        val requiredSet = runCatching {
-            schema["required"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.toSet()
-        }.getOrNull().orEmpty()
+        val requiredSet = schema.arr("required")
+            ?.mapNotNull { it.asPrim()?.content }
+            ?.toSet()
+            .orEmpty()
         return props.keys.take(8).joinToString(", ") { key ->
             if (key in requiredSet) "$key*" else key
         }

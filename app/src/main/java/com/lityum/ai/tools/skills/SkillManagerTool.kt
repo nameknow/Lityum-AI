@@ -5,17 +5,13 @@ import com.lityum.ai.data.SkillInvocationMode
 import com.lityum.ai.data.SkillRepository
 import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.ToolExecutionResult
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import com.lityum.ai.ai.JsonSafe
+import com.lityum.ai.ai.bool
+import com.lityum.ai.ai.str
 
 class SkillManagerTool(
     private val skillRepository: SkillRepository
 ) : LityumTool {
-    private val json = Json { ignoreUnknownKeys = true }
-
     override val name: String = "manage_skills"
     override val oneLineSummary: String =
         "Read enabled skill instructions on demand, or create/update/toggle/delete skills ONLY when the user explicitly requests it."
@@ -36,15 +32,15 @@ Parameters (JSON):
 - invocation_mode (string): Optional "MODEL_AUTO" (model may auto-load + user can invoke via /id) or "SLASH_ONLY" (user triggers explicitly via /id only, zero prompt token cost)."""
 
     override suspend fun execute(argumentsJson: String): ToolExecutionResult {
-        val obj = runCatching { json.parseToJsonElement(argumentsJson).jsonObject }.getOrNull()
+        val obj = JsonSafe.parseObjectOrNull(argumentsJson)
             ?: return error("Geçersiz JSON parametreleri.")
 
-        val action = obj["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+        val action = obj.str("action")?.trim()?.lowercase().orEmpty()
         if (action.isEmpty()) {
             return error("action parametresi gerekli (list, read, create, update, toggle, delete).")
         }
 
-        val modeRaw = obj["invocation_mode"]?.jsonPrimitive?.contentOrNull
+        val modeRaw = obj.str("invocation_mode")
         val parsedMode = parseMode(modeRaw)
         if (modeRaw != null && parsedMode == null) {
             return error("Geçersiz invocation_mode: '$modeRaw'. Kullanılabilir: MODEL_AUTO, SLASH_ONLY.")
@@ -52,28 +48,28 @@ Parameters (JSON):
 
         return when (action) {
             "list" -> handleList()
-            "read" -> handleRead(obj["id"]?.jsonPrimitive?.contentOrNull, obj["name"]?.jsonPrimitive?.contentOrNull)
+            "read" -> handleRead(obj.str("id"), obj.str("name"))
             "create" -> handleCreate(
-                id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                description = obj["description"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                instructions = obj["instructions"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                enabled = obj["enabled"]?.jsonPrimitive?.booleanOrNull ?: true,
+                id = obj.str("id").orEmpty(),
+                name = obj.str("name").orEmpty(),
+                description = obj.str("description").orEmpty(),
+                instructions = obj.str("instructions").orEmpty(),
+                enabled = obj.bool("enabled") ?: true,
                 invocationMode = parsedMode ?: SkillInvocationMode.MODEL_AUTO
             )
             "update" -> handleUpdate(
-                id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                name = obj["name"]?.jsonPrimitive?.contentOrNull,
-                description = obj["description"]?.jsonPrimitive?.contentOrNull,
-                instructions = obj["instructions"]?.jsonPrimitive?.contentOrNull,
-                enabled = obj["enabled"]?.jsonPrimitive?.booleanOrNull,
+                id = obj.str("id").orEmpty(),
+                name = obj.str("name"),
+                description = obj.str("description"),
+                instructions = obj.str("instructions"),
+                enabled = obj.bool("enabled"),
                 invocationMode = parsedMode
             )
             "toggle" -> handleToggle(
-                id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                enabled = obj["enabled"]?.jsonPrimitive?.booleanOrNull
+                id = obj.str("id").orEmpty(),
+                enabled = obj.bool("enabled")
             )
-            "delete" -> handleDelete(obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty())
+            "delete" -> handleDelete(obj.str("id").orEmpty())
             else -> error("Bilinmeyen action: '$action'. Kullanılabilir: list, read, create, update, toggle, delete.")
         }
     }

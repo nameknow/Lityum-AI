@@ -1,17 +1,17 @@
 package com.lityum.ai.tools.mcp
 
+import com.lityum.ai.ai.JsonSafe
+import com.lityum.ai.ai.arr
+import com.lityum.ai.ai.asObj
+import com.lityum.ai.ai.asPrim
+import com.lityum.ai.ai.bool
+import com.lityum.ai.ai.obj
+import com.lityum.ai.ai.str
 import com.lityum.ai.tools.web.UrlGuardResult
 import com.lityum.ai.tools.web.WebUrlGuard
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.net.URI
@@ -22,11 +22,6 @@ object McpProtocolHelper {
     const val HEADER_PROTOCOL_VERSION = "MCP-Protocol-Version"
     const val HEADER_SESSION_ID = "Mcp-Session-Id"
     const val MAX_OUTPUT_CHARS = 8000
-
-    private val json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
 
     fun buildInitializeRequest(
         id: Int = 1,
@@ -124,10 +119,12 @@ object McpProtocolHelper {
                 ?: return Result.failure(IllegalStateException("SSE yanıtında geçerli JSON-RPC mesajı bulunamadı."))
             Result.success(extracted)
         } else {
-            runCatching {
-                json.parseToJsonElement(trimmed).jsonObject
-            }.recoverCatching { parseErr ->
-                extractSseJsonRpc(trimmed, expectedId) ?: throw parseErr
+            val parsed = JsonSafe.parseObjectOrNull(trimmed)
+                ?: extractSseJsonRpc(trimmed, expectedId)
+            if (parsed != null) {
+                Result.success(parsed)
+            } else {
+                Result.failure(IllegalStateException("MCP sunucusundan geçersiz JSON yanıtı alındı."))
             }
         }
     }
@@ -141,9 +138,7 @@ object McpProtocolHelper {
             val joined = dataLines.joinToString("\n").trim()
             dataLines.clear()
             if (joined.isEmpty() || joined == "[DONE]") return
-            runCatching { json.parseToJsonElement(joined).jsonObject }
-                .getOrNull()
-                ?.let { candidates.add(it) }
+            JsonSafe.parseObjectOrNull(joined)?.let { candidates.add(it) }
         }
 
         ssePayload.lineSequence().forEach { line ->
@@ -157,8 +152,8 @@ object McpProtocolHelper {
 
         if (expectedId != null) {
             candidates.lastOrNull { obj ->
-                val idElem = obj["id"] as? JsonPrimitive
-                idElem?.intOrNull == expectedId || idElem?.contentOrNull == expectedId.toString()
+                val idElem = obj["id"].asPrim()
+                idElem?.intOrNull == expectedId || idElem?.content == expectedId.toString()
             }?.let { return it }
         }
         return candidates.lastOrNull { it.containsKey("result") || it.containsKey("error") }
@@ -166,21 +161,21 @@ object McpProtocolHelper {
     }
 
     fun extractNegotiatedProtocolVersion(response: JsonObject): String? =
-        response["result"]?.jsonObject?.get("protocolVersion")?.jsonPrimitive?.contentOrNull
+        response.obj("result")?.str("protocolVersion")
 
     fun extractNextCursor(response: JsonObject): String? =
-        response["result"]?.jsonObject?.get("nextCursor")?.jsonPrimitive?.contentOrNull
+        response.obj("result")?.str("nextCursor")
 
     fun extractTools(response: JsonObject): Result<List<McpToolInfo>> {
         formatJsonRpcError(response)?.let { return Result.failure(IllegalStateException(it)) }
-        val resultObj = response["result"]?.jsonObject
+        val resultObj = response.obj("result")
             ?: return Result.failure(IllegalStateException("tools/list yanıtında result alanı yok."))
-        val toolsArray = resultObj["tools"]?.jsonArray ?: return Result.success(emptyList())
+        val toolsArray = resultObj.arr("tools") ?: return Result.success(emptyList())
         val tools = toolsArray.mapNotNull { elem ->
-            val obj = elem as? JsonObject ?: return@mapNotNull null
-            val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val obj = elem.asObj() ?: return@mapNotNull null
+            val name = obj.str("name")?.trim().orEmpty()
             if (name.isEmpty()) return@mapNotNull null
-            val desc = obj["description"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val desc = obj.str("description").orEmpty()
             val schema = obj["inputSchema"]?.toString() ?: "{}"
             McpToolInfo(name = name, description = desc, inputSchemaJson = schema)
         }
@@ -192,14 +187,13 @@ object McpProtocolHelper {
         maxChars: Int = MAX_OUTPUT_CHARS
     ): Result<String> {
         formatJsonRpcError(response)?.let { return Result.failure(IllegalStateException(it)) }
-        val resultObj = response["result"]?.jsonObject
+        val resultObj = response.obj("result")
             ?: return Result.failure(IllegalStateException("tools/call yanıtında result alanı yok."))
-        val isError = resultObj["isError"]?.jsonPrimitive?.booleanOrNull == true
+        val isError = resultObj.bool("isError") == true
 
-        val textParts = resultObj["content"]?.jsonArray?.mapNotNull { elem ->
-            val item = elem as? JsonObject ?: return@mapNotNull null
-            val type = item["type"]?.jsonPrimitive?.contentOrNull
-            if (type == "text") item["text"]?.jsonPrimitive?.contentOrNull else null
+        val textParts = resultObj.arr("content")?.mapNotNull { elem ->
+            val item = elem.asObj() ?: return@mapNotNull null
+            if (item.str("type") == "text") item.str("text") else null
         }.orEmpty()
 
         val rawText = if (textParts.isNotEmpty()) {
@@ -216,9 +210,9 @@ object McpProtocolHelper {
     }
 
     fun formatJsonRpcError(response: JsonObject): String? {
-        val err = response["error"] as? JsonObject ?: return null
-        val code = err["code"]?.jsonPrimitive?.contentOrNull ?: "?"
-        val message = err["message"]?.jsonPrimitive?.contentOrNull ?: "Bilinmeyen JSON-RPC hatası"
+        val err = response.obj("error") ?: return null
+        val code = err.str("code") ?: "?"
+        val message = err.str("message") ?: "Bilinmeyen JSON-RPC hatası"
         return "JSON-RPC hatası ($code): $message"
     }
 

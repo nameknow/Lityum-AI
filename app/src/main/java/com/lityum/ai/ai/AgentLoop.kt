@@ -97,6 +97,7 @@ class AgentLoop(
         val attachments = mutableListOf<ChatAttachment>()
         val collectedSources = LinkedHashMap<String, WebSource>()
         val toolTraces = mutableListOf<ToolTraceItem>()
+        val failedCallKeys = mutableSetOf<String>()
         var totalInputTokens = 0
         var totalOutputTokens = 0
         var totalCachedTokens = 0
@@ -229,6 +230,14 @@ class AgentLoop(
                     continue
                 }
 
+                val callKey = "${call.name}:${call.argumentsJson.trim()}"
+                if (callKey in failedCallKeys) {
+                    val hint = "Bu araç çağrısı aynı parametrelerle az önce başarısız oldu. Parametreleri değiştir veya önce action=\"describe\" ile şemayı kontrol et."
+                    toolTraces.add(ToolTraceItem(call.name, "${call.name}: tekrarlanan hatalı çağrı engellendi", isError = true))
+                    llmMessages.add(LlmMessage(LlmRole.TOOL, hint, toolCallId = call.id, toolName = call.name))
+                    continue
+                }
+
                 val tool = tools[call.name]
                 if (tool == null) {
                     toolTraces.add(ToolTraceItem(call.name, "${call.name}: bulunamadı", isError = true))
@@ -238,14 +247,16 @@ class AgentLoop(
 
                 emit(AgentEvent.ToolProgress(call.name, AgentHistoryBuilder.toolLabel(call.name)))
                 val result = runCatching { tool.execute(call.argumentsJson) }.getOrElse { err ->
+                    failedCallKeys.add(callKey)
                     emit(AgentEvent.ToolProgress(call.name, "Araç hatası"))
                     toolTraces.add(ToolTraceItem(call.name, "${call.name}: ${err.message?.take(80) ?: "hata"}", isError = true))
                     llmMessages.add(LlmMessage(LlmRole.TOOL, "Araç çalıştırma hatası: ${err.message}", toolCallId = call.id, toolName = call.name))
                     continue
                 }
 
+                if (result.isError) failedCallKeys.add(callKey)
                 val firstLine = result.output.lineSequence().firstOrNull().orEmpty().take(90)
-                val traceSummary = if (result.isError) "${call.name} hata: $firstLine" else "${call.name}: $firstLine"
+                val traceSummary = "${call.name}: $firstLine"
                 toolTraces.add(ToolTraceItem(call.name, traceSummary, isError = result.isError))
 
                 if (result.webSources.isNotEmpty()) {

@@ -12,11 +12,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -97,41 +92,47 @@ class OpenAiCompatClient(
         val pendingTools = sortedMapOf<Int, PendingToolCall>()
         httpClient.streamSse(reqBuilder.build()) { _, data ->
             if (data.isBlank() || data == "[DONE]") return@streamSse
-            val root = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return@streamSse
-            root["error"]?.jsonObject?.let { err ->
-                val msg = err["message"]?.jsonPrimitive?.contentOrNull ?: "Akış hatası"
-                emitEvent(LlmStreamEvent.Error(msg, err["code"]?.jsonPrimitive?.intOrNull))
+            val root = JsonSafe.parseObjectOrNull(data) ?: return@streamSse
+
+            root.obj("error")?.let { err ->
+                val msg = err.str("message") ?: "Akış hatası"
+                emitEvent(LlmStreamEvent.Error(msg, err.int("code")))
                 return@streamSse
             }
-            root["usage"]?.jsonObject?.let { usage ->
-                val input = usage["prompt_tokens"]?.jsonPrimitive?.intOrNull ?: 0
-                val output = usage["completion_tokens"]?.jsonPrimitive?.intOrNull ?: 0
-                val cached = usage["prompt_tokens_details"]?.jsonObject?.get("cached_tokens")?.jsonPrimitive?.intOrNull
-                    ?: usage["prompt_cache_hit_tokens"]?.jsonPrimitive?.intOrNull
+
+            root.obj("usage")?.let { usage ->
+                val input = usage.int("prompt_tokens") ?: 0
+                val output = usage.int("completion_tokens") ?: 0
+                val cached = usage.obj("prompt_tokens_details")?.int("cached_tokens")
+                    ?: usage.int("prompt_cache_hit_tokens")
                     ?: 0
                 emitEvent(LlmStreamEvent.UsageInfo(input, output, cached))
             }
 
-            val delta = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
-                ?.get("delta")?.jsonObject ?: return@streamSse
+            val delta = root.arr("choices")?.firstOrNull().asObj()?.obj("delta") ?: return@streamSse
 
-            val reasoning = delta["reasoning_content"]?.jsonPrimitive?.contentOrNull
-                ?: delta["reasoning"]?.jsonPrimitive?.contentOrNull
+            val reasoning = delta.str("reasoning_content") ?: delta.str("reasoning")
             if (!reasoning.isNullOrEmpty() && request.thinkingEffort != ThinkingEffort.OFF) {
                 emitEvent(LlmStreamEvent.ThinkingDelta(reasoning))
             }
-            val content = delta["content"]?.jsonPrimitive?.contentOrNull
+            val content = delta.str("content")
             if (!content.isNullOrEmpty()) {
                 emitEvent(LlmStreamEvent.TextDelta(content))
             }
-            delta["tool_calls"]?.jsonArray?.forEach { elem ->
-                val obj = elem.jsonObject
-                val idx = obj["index"]?.jsonPrimitive?.intOrNull ?: 0
+            delta.arr("tool_calls")?.forEach { elem ->
+                val obj = elem.asObj() ?: return@forEach
+                val idx = obj.int("index") ?: 0
                 val slot = pendingTools.getOrPut(idx) { PendingToolCall() }
-                obj["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { slot.id = it }
-                obj["function"]?.jsonObject?.let { fn ->
-                    fn["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { slot.name += it }
-                    fn["arguments"]?.jsonPrimitive?.contentOrNull?.let { slot.args.append(it) }
+                obj.str("id")?.takeIf { it.isNotBlank() }?.let { slot.id = it }
+                obj.obj("function")?.let { fn ->
+                    fn.str("name")?.takeIf { it.isNotBlank() }?.let { namePart ->
+                        if (slot.name.isEmpty()) {
+                            slot.name = namePart
+                        } else if (slot.name != namePart) {
+                            slot.name += namePart
+                        }
+                    }
+                    fn.str("arguments")?.let { slot.args.append(it) }
                 }
             }
         }
