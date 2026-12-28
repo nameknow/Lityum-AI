@@ -42,7 +42,8 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
-            LityumTheme {
+            val settings by container.storage.settings.collectAsState()
+            LityumTheme(paletteId = settings.themePalette) {
                 LityumRootApp(
                     container = container,
                     selectedSection = selectedSection,

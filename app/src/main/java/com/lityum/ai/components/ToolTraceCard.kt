@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,6 +44,7 @@ fun ToolTraceCard(
 ) {
     if (traces.isEmpty()) return
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
     val errorCount = traces.count { it.isError }
     val headerText = buildString {
         append("${traces.size} araç adımı")
@@ -52,7 +54,7 @@ fun ToolTraceCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        color = ClaudeColors.Surface,
+        color = ClaudeColors.SurfaceLow,
         border = BorderStroke(
             1.dp,
             if (errorCount > 0) ClaudeColors.Danger.copy(alpha = 0.45f) else ClaudeColors.BorderSubtle
@@ -62,7 +64,10 @@ fun ToolTraceCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { expanded = !expanded }
+                    .clickable {
+                        LityumMotion.tapHaptic(haptic)
+                        expanded = !expanded
+                    }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -91,8 +96,8 @@ fun ToolTraceCard(
             }
             AnimatedVisibility(
                 visible = expanded,
-                enter = expandVertically(),
-                exit = shrinkVertically()
+                enter = expandVertically(animationSpec = LityumMotion.CardExpandSpec),
+                exit = shrinkVertically(animationSpec = LityumMotion.CardShrinkSpec)
             ) {
                 Column {
                     HorizontalDivider(color = ClaudeColors.BorderSubtle)

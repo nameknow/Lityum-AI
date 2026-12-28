@@ -76,8 +76,13 @@ class AnthropicClient(
             when (resolvedType) {
                 "message_start" -> {
                     val usage = root.obj("message")?.obj("usage")
-                    inputTokens = usage?.int("input_tokens") ?: inputTokens
-                    cachedTokens = usage?.int("cache_read_input_tokens") ?: cachedTokens
+                    val baseIn = usage?.int("input_tokens") ?: 0
+                    val cacheCreate = usage?.int("cache_creation_input_tokens") ?: 0
+                    val cacheRead = usage?.int("cache_read_input_tokens") ?: 0
+                    if (usage != null) {
+                        inputTokens = baseIn + cacheCreate + cacheRead
+                        cachedTokens = cacheRead
+                    }
                 }
                 "content_block_start" -> {
                     val index = root.int("index") ?: return@streamSse
@@ -133,7 +138,7 @@ class AnthropicClient(
         emitEvent(LlmStreamEvent.Completed)
     }
 
-    private fun buildPayload(request: LlmRequest, includeThinking: Boolean): String = buildJsonObject {
+    internal fun buildPayload(request: LlmRequest, includeThinking: Boolean): String = buildJsonObject {
         val thinkingBudget = if (includeThinking) thinkingBudgetFor(request.thinkingEffort) else 0
         val effectiveMaxTokens = if (thinkingBudget > 0) {
             maxOf(request.maxTokens, thinkingBudget + 4096)
@@ -180,16 +185,35 @@ class AnthropicClient(
                 }
             })
         }
+        val wireUserPositions = mutableListOf<Int>()
+        var scanIdx = 0
+        var wirePos = 0
+        while (scanIdx < request.messages.size) {
+            when (request.messages[scanIdx].role) {
+                LlmRole.USER -> { wireUserPositions.add(wirePos++); scanIdx++ }
+                LlmRole.ASSISTANT -> { wirePos++; scanIdx++ }
+                LlmRole.TOOL -> {
+                    wireUserPositions.add(wirePos++)
+                    while (scanIdx < request.messages.size && request.messages[scanIdx].role == LlmRole.TOOL) scanIdx++
+                }
+            }
+        }
+        val cacheUserWirePos = if (wireUserPositions.size >= 2) wireUserPositions[wireUserPositions.lastIndex - 1] else -1
+
         put("messages", buildJsonArray {
             var i = 0
+            var currentWirePos = 0
             while (i < request.messages.size) {
                 val msg = request.messages[i]
+                val markCache = currentWirePos == cacheUserWirePos
                 when (msg.role) {
                     LlmRole.USER -> {
+                        val hasText = msg.text.isNotEmpty() || msg.images.isEmpty()
                         add(buildJsonObject {
                             put("role", "user")
                             put("content", buildJsonArray {
-                                msg.images.forEach { img ->
+                                msg.images.forEachIndexed { imgIdx, img ->
+                                    val isLastBlock = !hasText && imgIdx == msg.images.lastIndex
                                     add(buildJsonObject {
                                         put("type", "image")
                                         put("source", buildJsonObject {
@@ -197,16 +221,23 @@ class AnthropicClient(
                                             put("media_type", img.mimeType)
                                             put("data", img.base64)
                                         })
+                                        if (markCache && isLastBlock) {
+                                            put("cache_control", buildJsonObject { put("type", "ephemeral") })
+                                        }
                                     })
                                 }
-                                if (msg.text.isNotEmpty() || msg.images.isEmpty()) {
+                                if (hasText) {
                                     add(buildJsonObject {
                                         put("type", "text")
                                         put("text", msg.text)
+                                        if (markCache) {
+                                            put("cache_control", buildJsonObject { put("type", "ephemeral") })
+                                        }
                                     })
                                 }
                             })
                         })
+                        currentWirePos++
                         i++
                     }
                     LlmRole.ASSISTANT -> {
@@ -231,23 +262,31 @@ class AnthropicClient(
                                 }
                             })
                         })
+                        currentWirePos++
                         i++
                     }
                     LlmRole.TOOL -> {
+                        val toolBatch = mutableListOf<LlmMessage>()
+                        while (i < request.messages.size && request.messages[i].role == LlmRole.TOOL) {
+                            toolBatch.add(request.messages[i])
+                            i++
+                        }
                         add(buildJsonObject {
                             put("role", "user")
                             put("content", buildJsonArray {
-                                while (i < request.messages.size && request.messages[i].role == LlmRole.TOOL) {
-                                    val toolMsg = request.messages[i]
+                                toolBatch.forEachIndexed { tIdx, toolMsg ->
                                     add(buildJsonObject {
                                         put("type", "tool_result")
                                         put("tool_use_id", toolMsg.toolCallId ?: "unknown")
                                         put("content", toolMsg.text)
+                                        if (markCache && tIdx == toolBatch.lastIndex) {
+                                            put("cache_control", buildJsonObject { put("type", "ephemeral") })
+                                        }
                                     })
-                                    i++
                                 }
                             })
                         })
+                        currentWirePos++
                     }
                 }
             }

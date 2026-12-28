@@ -6,48 +6,51 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.lityum.ai.AppContainer
+import com.lityum.ai.ai.AgentHistoryBuilder
+import com.lityum.ai.ai.AgentRunConfig
+import com.lityum.ai.ai.CompactionSurvivalState
+import com.lityum.ai.ai.ContextCompactor
+import com.lityum.ai.ai.PromptCacheBuilder
+import com.lityum.ai.components.AgentTaskCard
+import com.lityum.ai.components.ArtifactPreviewRequest
+import com.lityum.ai.components.AttachmentRef
 import com.lityum.ai.components.ClaudeColors
-import com.lityum.ai.components.ComposerMenuSheet
-import com.lityum.ai.components.ImageViewerDialog
+import com.lityum.ai.components.ContextPillBar
+import com.lityum.ai.components.LityumMotion
 import com.lityum.ai.components.McpApprovalCard
-import com.lityum.ai.components.ModelPickerSheet
 import com.lityum.ai.components.SpeechInputHelper
+import com.lityum.ai.data.AgentPhase
+import com.lityum.ai.data.AgentProfile
 import com.lityum.ai.data.ApiProfile
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.ChatMessage
+import com.lityum.ai.data.DocFtsChunker
 import com.lityum.ai.data.DocumentExtractor
 import com.lityum.ai.data.LityumSkill
 import com.lityum.ai.data.MessageRole
@@ -67,6 +70,7 @@ fun ChatScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
@@ -75,18 +79,30 @@ fun ChatScreen(
     val conversations by container.chatRepository.conversations.collectAsState()
     val activeConvoId by container.chatRepository.activeConversationId.collectAsState()
     val allSkills by container.skillRepository.skills.collectAsState()
+    val allModules by container.moduleRepository.modules.collectAsState()
+    val workspaces by container.workspaceManager.workspaces.collectAsState()
+    val agentSnap by container.agentTaskStore.activeState.collectAsState()
     val pendingApproval by container.pendingMcpApproval.collectAsState()
+    val pendingLoopGuard by container.pendingLoopGuard.collectAsState()
+    val pendingBudget by container.pendingBudgetApproval.collectAsState()
 
+    LaunchedEffect(activeConvoId) { container.agentTaskStore.selectConversation(activeConvoId) }
+
+    val activeConvo = conversations.firstOrNull { it.id == activeConvoId }
+    val activeMessages = activeConvo?.messages.orEmpty()
+    val activeWorkspaceId = container.activeWorkspaceId()
     val enabledSkills = remember(allSkills) { allSkills.filter { it.enabled } }
+    val enabledModules = remember(allModules) { allModules.filter { it.enabled } }
     val activeProfile = profiles.firstOrNull { it.id == settings.activeProfileId }
-        ?: profiles.firstOrNull { it.isDefault }
-        ?: profiles.firstOrNull()
-    val activeMessages = conversations.firstOrNull { it.id == activeConvoId }?.messages.orEmpty()
+        ?: profiles.firstOrNull { it.isDefault } ?: profiles.firstOrNull()
 
     var inputText by remember { mutableStateOf("") }
     var pendingAttachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
     var showModelSheet by remember { mutableStateOf(false) }
     var showComposerMenu by remember { mutableStateOf(false) }
+    var showInspectorSheet by remember { mutableStateOf(false) }
+    var showWorkspaceSheet by remember { mutableStateOf(false) }
+    var previewRequest by remember { mutableStateOf<ArtifactPreviewRequest?>(null) }
     var viewerAttachment by remember { mutableStateOf<ChatAttachment?>(null) }
     var editingMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var editDraftText by remember { mutableStateOf("") }
@@ -94,50 +110,65 @@ fun ChatScreen(
     var isListening by remember { mutableStateOf(false) }
     var streamingMessageId by remember { mutableStateOf<String?>(null) }
     var toolStatus by remember { mutableStateOf<String?>(null) }
+    var lastMaskedSaved by remember { mutableIntStateOf(0) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
 
-    val slashSuggestions = remember(inputText, enabledSkills) {
-        SlashSkillParser.suggest(inputText, enabledSkills)
+    val slashSuggestions = remember(inputText, enabledSkills) { SlashSkillParser.suggest(inputText, enabledSkills) }
+    val wsFileCount = remember(workspaces, activeWorkspaceId, toolStatus) {
+        container.workspaceManager.listFiles(activeWorkspaceId, 3).count { !it.isDirectory }
     }
+    val sessionStats = remember(activeMessages) { computeSessionStats(activeMessages) }
+    val contextBreakdown = remember(activeMessages, activeConvo?.anchorSummary, activeConvo?.agentModeEnabled, lastMaskedSaved) {
+        val previewMsgs = AgentHistoryBuilder.convertHistory(activeMessages, activeConvo?.anchorSummary, activeConvo?.compactedUpToMessageId, imageEncoder = { _, _ -> null })
+        val specs = PromptCacheBuilder.buildCompactToolSpecs(settings.webSearchEnabled, agentModeEnabled = activeConvo?.agentModeEnabled == true, agentPhase = agentSnap.phase)
+        ContextCompactor.estimateBreakdown(PromptCacheBuilder.buildStaticSystemPrefix(), settings.customMemory, specs, previewMsgs, activeConvo?.anchorSummary, maskedSavedChars = lastMaskedSaved * 4)
+    }
+    val attachmentRefs = remember(activeMessages) {
+        activeMessages.flatMap { m -> m.attachments.map { AttachmentRef(m.id, it) } }
+    }
+    val lastAssistantIdx = activeMessages.indexOfLast { it.role == MessageRole.ASSISTANT && !it.isError }
 
     val speechHelper = remember {
-        SpeechInputHelper(
-            context = context,
-            onPartialText = { inputText = it },
-            onFinalText = { inputText = it },
-            onListeningChanged = { isListening = it },
-            onError = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
-        )
+        SpeechInputHelper(context, { inputText = it }, { inputText = it }, { isListening = it }) {
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+        }
     }
     DisposableEffect(Unit) { onDispose { speechHelper.destroy() } }
 
     val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) speechHelper.startListening()
-        else Toast.makeText(context, "Sesli giriş için mikrofon izni gerekli.", Toast.LENGTH_SHORT).show()
+        if (granted) speechHelper.startListening() else Toast.makeText(context, "Sesli giriş için mikrofon izni gerekli.", Toast.LENGTH_SHORT).show()
     }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            val saved = container.storage.copyUriToInternalImage(uri)
-            if (saved != null) pendingAttachments = pendingAttachments + saved
-            else Toast.makeText(context, "Görsel eklenemedi.", Toast.LENGTH_SHORT).show()
-        }
+        if (uri != null) container.storage.copyUriToInternalImage(uri)?.let { pendingAttachments = pendingAttachments + it }
+            ?: Toast.makeText(context, "Görsel eklenemedi.", Toast.LENGTH_SHORT).show()
     }
     val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val extracted = withContext(Dispatchers.IO) { DocumentExtractor.extract(context, uri) }
-                if (extracted == null) {
-                    Toast.makeText(context, "Dosya eklenemedi (maks. 15 MB).", Toast.LENGTH_SHORT).show()
-                } else {
-                    val additions = buildList {
-                        add(ChatAttachment(extracted.savedPath, extracted.mimeType, false, extracted.displayName, extracted.extractedText))
-                        extracted.fallbackPreviewImagePath?.let { previewPath ->
-                            add(ChatAttachment(previewPath, "image/jpeg", false, "${extracted.displayName} (Sayfa 1)"))
-                        }
+        if (uri != null) scope.launch {
+            val extracted = withContext(Dispatchers.IO) { DocumentExtractor.extract(context, uri) }
+            if (extracted == null) {
+                Toast.makeText(context, "Dosya eklenemedi (maks. 15 MB).", Toast.LENGTH_SHORT).show()
+            } else {
+                val indexedId = if (DocFtsChunker.shouldIndex(extracted.extractedText)) {
+                    withContext(Dispatchers.IO) {
+                        container.docFtsIndex.indexDocument(extracted.displayName, extracted.mimeType, extracted.extractedText.orEmpty()).docId
                     }
-                    pendingAttachments = pendingAttachments + additions
+                } else null
+                val additions = buildList {
+                    add(ChatAttachment(extracted.savedPath, extracted.mimeType, false, extracted.displayName, extracted.extractedText, indexedDocId = indexedId, charCount = extracted.extractedText?.length ?: 0))
+                    extracted.fallbackPreviewImagePath?.let { add(ChatAttachment(it, "image/jpeg", false, "${extracted.displayName} (Sayfa 1)")) }
                 }
+                pendingAttachments = pendingAttachments + additions
+                if (indexedId != null) Toast.makeText(context, "Büyük belge FTS5 indeksine eklendi", Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+    val zipImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.use { container.workspaceManager.importZip(activeWorkspaceId, it) } }.getOrNull()
+            }
+            val msg = res?.fold({ "$it dosya içe aktarıldı" }, { it.message ?: "ZIP hatası" }) ?: "ZIP okunamadı"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -145,195 +176,144 @@ fun ChatScreen(
         if (activeMessages.isNotEmpty()) listState.animateScrollToItem(activeMessages.lastIndex)
     }
 
-    fun runAssistantTurn(
-        convoId: String,
-        profile: ApiProfile,
-        historySnapshot: List<ChatMessage>,
-        activeSlashSkill: LityumSkill? = null
-    ) {
+    fun runTurn(convoId: String, profile: ApiProfile, history: List<ChatMessage>, slash: LityumSkill?, phaseOverride: AgentPhase? = null) {
         activeJob?.cancel()
+        val convo = container.chatRepository.getConversation(convoId)
+        val agentOn = convo?.agentModeEnabled == true
+        val cfg = AgentRunConfig(
+            conversationId = convoId,
+            activeSlashSkill = slash,
+            agentModeEnabled = agentOn,
+            requestedProfile = convo?.agentProfile ?: AgentProfile.AUTO,
+            phase = phaseOverride ?: if (agentOn) AgentPhase.PLAN else AgentPhase.IDLE,
+            workspaceId = activeWorkspaceId,
+            anchorSummary = convo?.anchorSummary,
+            compactedUpToMessageId = convo?.compactedUpToMessageId,
+            sessionSpentUsd = sessionStats.second,
+            sessionBudgetUsd = settings.sessionBudgetUsd
+        )
         activeJob = launchAssistantTurn(
-            scope = scope,
-            container = container,
-            convoId = convoId,
-            profile = profile,
-            historySnapshot = historySnapshot,
-            activeSlashSkill = activeSlashSkill,
+            scope, container, convoId, profile, history, cfg,
             onStreamingChanged = { streamingMessageId = it },
             onToolStatus = { toolStatus = it },
+            onMaskedSavedTokens = { lastMaskedSaved = it },
+            onPhaseOrVerifyHaptic = { LityumMotion.tapHaptic(haptic) },
             onFinished = { activeJob = null }
         )
     }
 
-    fun sendCurrentMessage() {
-        val text = inputText.trim()
-        val atts = pendingAttachments
+    fun sendText(textRaw: String, atts: List<ChatAttachment> = pendingAttachments) {
+        val text = textRaw.trim()
         if (text.isEmpty() && atts.isEmpty()) return
         val profile = activeProfile ?: run { showModelSheet = true; return }
-        val convoId = activeConvoId
-        val matchedSlash = SlashSkillParser.parse(text, enabledSkills)
-        inputText = ""
-        pendingAttachments = emptyList()
-        container.chatRepository.appendMessage(
-            convoId,
-            ChatMessage(UUID.randomUUID().toString(), MessageRole.USER, text, attachments = atts)
-        )
-        runAssistantTurn(convoId, profile, container.chatRepository.messagesFor(convoId), matchedSlash?.skill)
+        val matched = SlashSkillParser.parse(text, enabledSkills)
+        inputText = ""; pendingAttachments = emptyList()
+        container.chatRepository.appendMessage(activeConvoId, ChatMessage(UUID.randomUUID().toString(), MessageRole.USER, text, attachments = atts))
+        runTurn(activeConvoId, profile, container.chatRepository.messagesFor(activeConvoId), matched?.skill)
     }
 
-    fun regenerateMessage(target: ChatMessage, overrideProfile: ApiProfile? = null) {
-        val profile = overrideProfile ?: activeProfile ?: run { showModelSheet = true; return }
-        val convoId = activeConvoId
-        val remaining = container.chatRepository.truncateFromMessage(convoId, target.id, includeTarget = true)
+    fun compactConversation() {
+        val snap = agentSnap
+        val survival = CompactionSurvivalState(snap.planSummary, snap.tasks, container.workspaceManager.recentFilePaths(activeWorkspaceId))
+        val res = ContextCompactor.compactHistory(activeMessages, activeConvo?.anchorSummary, activeConvo?.compactedUpToMessageId, survival)
+        if (res != null) {
+            container.chatRepository.applyCompaction(activeConvoId, res.anchorSummary, res.compactedUpToMessageId)
+            Toast.makeText(context, "Sıkıştırıldı: ${res.beforeTokens} -> ${res.afterTokens} tok", Toast.LENGTH_SHORT).show()
+        } else Toast.makeText(context, "Sıkıştırılacak yeterli eski tur yok.", Toast.LENGTH_SHORT).show()
+    }
+
+    fun regenerate(target: ChatMessage, override: ApiProfile? = null) {
+        val profile = override ?: activeProfile ?: run { showModelSheet = true; return }
+        val remaining = container.chatRepository.truncateFromMessage(activeConvoId, target.id, true)
         if (remaining.isEmpty()) return
-        val matchedSlash = remaining.lastOrNull { it.role == MessageRole.USER }?.let {
-            SlashSkillParser.parse(it.text, enabledSkills)
-        }
-        runAssistantTurn(convoId, profile, remaining, matchedSlash?.skill)
+        runTurn(activeConvoId, profile, remaining, remaining.lastOrNull { it.role == MessageRole.USER }?.let { SlashSkillParser.parse(it.text, enabledSkills)?.skill })
     }
 
     Column(modifier = modifier.fillMaxSize().imePadding()) {
-        ChatTopBar(
-            activeProfile = activeProfile,
-            onOpenDrawer = onOpenDrawer,
-            onOpenModelPicker = { showModelSheet = true },
-            onNewChat = { container.chatRepository.createConversation() }
-        )
+        ChatTopBar(activeProfile, onOpenDrawer, { showModelSheet = true }) { container.chatRepository.createConversation() }
         HorizontalDivider(color = ClaudeColors.BorderSubtle)
+        ContextPillBar(contextBreakdown, sessionStats.first, sessionStats.second, wsFileCount, { showInspectorSheet = true }, { showWorkspaceSheet = true })
+
+        AgentTaskCard(
+            snapshot = agentSnap,
+            pendingLoopGuard = pendingLoopGuard,
+            pendingBudgetApproval = pendingBudget,
+            onApprovePlan = {
+                val profile = activeProfile ?: run { showModelSheet = true; return@AgentTaskCard }
+                container.agentTaskStore.setPhase(activeConvoId, AgentPhase.EXECUTE, false)
+                container.chatRepository.appendMessage(activeConvoId, ChatMessage(UUID.randomUUID().toString(), MessageRole.USER, "Plan onaylandı. EXECUTE fazında görevleri sırayla uygula ve sonunda doğrula."))
+                runTurn(activeConvoId, profile, container.chatRepository.messagesFor(activeConvoId), null, AgentPhase.EXECUTE)
+            },
+            onDismissPlan = { container.agentTaskStore.clearSession(activeConvoId) },
+            onResolveLoop = { container.resolveLoopApproval(it) },
+            onResolveBudget = { container.resolveBudgetApproval(it) }
+        )
 
         if (activeMessages.isEmpty()) {
-            ChatEmptyState(hasActiveProfile = activeProfile != null, onGoToApiTab = onGoToApiTab, modifier = Modifier.weight(1f))
+            ChatHeroEmptyState(
+                hasActiveProfile = activeProfile != null,
+                enabledModules = enabledModules,
+                enabledSkills = enabledSkills,
+                onGoToApiTab = onGoToApiTab,
+                onQuickLaunchAgent = { p, prompt ->
+                    container.chatRepository.updateConversationAgentConfig(activeConvoId, agentModeEnabled = true, agentProfile = p)
+                    inputText = prompt
+                },
+                onSelectSkillChip = { inputText = "/${it.id} " },
+                onSelectModuleChip = { inputText = "${it.manifest.name} modülünü kullanarak " },
+                modifier = Modifier.weight(1f)
+            )
         } else {
             LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                state = listState, modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                items(activeMessages, key = { it.id }) { msg ->
+                itemsIndexed(activeMessages, key = { _, m -> m.id }) { idx, msg ->
                     ChatMessageBubble(
-                        message = msg,
-                        isStreaming = msg.id == streamingMessageId,
+                        message = msg, isStreaming = msg.id == streamingMessageId,
                         thinkingEnabled = settings.thinkingEffort != ThinkingEffort.OFF,
-                        isBusy = streamingMessageId != null,
+                        isBusy = streamingMessageId != null, isLastAssistantMessage = idx == lastAssistantIdx,
                         onImageClick = { viewerAttachment = it },
-                        onEditUserMessage = { target -> editingMessage = target; editDraftText = target.text },
-                        onRegenerate = { target -> regenerateMessage(target) },
-                        onTryOtherModel = { target -> retryWithModelTarget = target }
+                        onEditUserMessage = { t -> editingMessage = t; editDraftText = t.text },
+                        onRegenerate = { regenerate(it) },
+                        onTryOtherModel = { retryWithModelTarget = it },
+                        onPreviewCode = { lang, code -> previewRequest = ArtifactPreviewRequest("Kod Önizleme ($lang)", lang, code, activeWorkspaceId) }
                     )
                 }
             }
         }
 
-        pendingApproval?.let { req ->
-            McpApprovalCard(
-                request = req,
-                onApprove = { container.resolveMcpApproval(true) },
-                onDeny = { container.resolveMcpApproval(false) }
-            )
-        }
-
-        toolStatus?.let { status ->
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = ClaudeColors.AccentSoft,
-                border = BorderStroke(1.dp, ClaudeColors.Accent.copy(alpha = 0.35f)),
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = status,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ClaudeColors.AccentText,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
-            }
-        }
-
+        pendingApproval?.let { McpApprovalCard(it, { container.resolveMcpApproval(true) }, { container.resolveMcpApproval(false) }) }
+        toolStatus?.let { ToolStatusPill(it) }
         if (slashSuggestions.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(slashSuggestions, key = { it.id }) { skill ->
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = ClaudeColors.SurfaceElevated,
-                        border = BorderStroke(1.dp, ClaudeColors.Accent.copy(alpha = 0.45f)),
-                        modifier = Modifier.clickable { inputText = "/${skill.id} " }
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                            Text("/${skill.id}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = ClaudeColors.AccentText)
-                            Text(skill.name, style = MaterialTheme.typography.labelSmall, color = ClaudeColors.TextSecondary)
-                        }
-                    }
-                }
-            }
+            SlashSuggestionsRow(slashSuggestions) { inputText = "/${it.id} " }
         }
 
         ChatComposer(
-            inputText = inputText,
-            pendingAttachments = pendingAttachments,
-            thinkingEffort = settings.thinkingEffort,
-            webSearchEnabled = settings.webSearchEnabled,
-            isListening = isListening,
-            isStreaming = streamingMessageId != null,
-            onInputChange = { inputText = it },
-            onOpenPlusMenu = { showComposerMenu = true },
-            onRemoveAttachment = { att -> pendingAttachments = pendingAttachments.filterNot { it == att } },
-            onMicClick = {
-                if (isListening) speechHelper.stopListening()
-                else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) speechHelper.startListening()
-                else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            },
-            onPrimaryAction = {
-                if (streamingMessageId != null) activeJob?.cancel() else sendCurrentMessage()
-            }
+            inputText, pendingAttachments, settings.thinkingEffort, settings.webSearchEnabled,
+            activeConvo?.agentModeEnabled == true, activeConvo?.agentProfile ?: AgentProfile.AUTO,
+            isListening, streamingMessageId != null, { inputText = it }, { showComposerMenu = true },
+            { container.chatRepository.updateConversationAgentConfig(activeConvoId, agentModeEnabled = !(activeConvo?.agentModeEnabled == true)) },
+            { container.chatRepository.updateConversationAgentConfig(activeConvoId, agentProfile = it) },
+            { att -> pendingAttachments = pendingAttachments.filterNot { it == att } },
+            { if (isListening) speechHelper.stopListening() else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) speechHelper.startListening() else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+            { if (streamingMessageId != null) activeJob?.cancel() else sendText(inputText) }
         )
     }
 
-    if (showComposerMenu) {
-        ComposerMenuSheet(
-            thinkingEffort = settings.thinkingEffort,
-            webSearchEnabled = settings.webSearchEnabled,
-            onPickPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-            onPickDocument = { documentPicker.launch(arrayOf("application/pdf", "text/*", "application/json", "application/xml", "*/*")) },
-            onSelectThinkingEffort = { effort -> container.storage.updateSettings { it.copy(thinkingEffort = effort) } },
-            onToggleWebSearch = { enabled -> container.storage.updateSettings { it.copy(webSearchEnabled = enabled) } },
-            onDismiss = { showComposerMenu = false }
-        )
-    }
-
-    if (showModelSheet) {
-        ModelPickerSheet(profiles, activeProfile?.id, { container.storage.selectActiveProfile(it.id) }, onGoToApiTab) { showModelSheet = false }
-    }
-
-    retryWithModelTarget?.let { target ->
-        ModelPickerSheet(
-            profiles = profiles,
-            activeProfileId = activeProfile?.id,
-            onSelect = { chosen -> retryWithModelTarget = null; regenerateMessage(target, overrideProfile = chosen) },
-            onGoToApiSettings = { retryWithModelTarget = null; onGoToApiTab() },
-            onDismiss = { retryWithModelTarget = null }
-        )
-    }
-
-    editingMessage?.let { target ->
-        EditMessageDialog(
-            draftText = editDraftText,
-            onDraftChange = { editDraftText = it },
-            onDismiss = { editingMessage = null },
-            onConfirm = {
-                val trimmed = editDraftText.trim()
-                editingMessage = null
-                if (trimmed.isNotEmpty() && activeProfile != null) {
-                    val updatedHistory = container.chatRepository.replaceMessageAndTruncateAfter(activeConvoId, target.id, trimmed)
-                    val matchedSlash = SlashSkillParser.parse(trimmed, enabledSkills)
-                    runAssistantTurn(activeConvoId, activeProfile, updatedHistory, matchedSlash?.skill)
-                }
-            }
-        )
-    }
-
-    viewerAttachment?.let { att -> ImageViewerDialog(attachment = att) { viewerAttachment = null } }
+    ChatOverlays(
+        context, container, activeConvoId, activeWorkspaceId, workspaces, profiles, activeProfile, settings,
+        contextBreakdown, activeConvo?.anchorSummary, sessionStats.second, attachmentRefs,
+        showComposerMenu, showModelSheet, showInspectorSheet, showWorkspaceSheet, previewRequest,
+        retryWithModelTarget, editingMessage, editDraftText, viewerAttachment,
+        { showComposerMenu = false }, { showModelSheet = false }, { showInspectorSheet = false }, { showWorkspaceSheet = false },
+        { previewRequest = it }, { retryWithModelTarget = null }, { editDraftText = it }, { editingMessage = null },
+        { t -> val tr = editDraftText.trim(); editingMessage = null; if (tr.isNotEmpty() && activeProfile != null) runTurn(activeConvoId, activeProfile, container.chatRepository.replaceMessageAndTruncateAfter(activeConvoId, t.id, tr), SlashSkillParser.parse(tr, enabledSkills)?.skill) },
+        { viewerAttachment = null },
+        { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        { documentPicker.launch(arrayOf("application/pdf", "text/*", "application/json", "application/xml", "*/*")) },
+        { zipImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
+        onGoToApiTab, ::compactConversation, { msg, prof -> regenerate(msg, prof) }
+    )
 }

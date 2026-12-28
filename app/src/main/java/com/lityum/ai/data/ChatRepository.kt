@@ -225,6 +225,69 @@ class ChatRepository(
         }
     }
 
+    fun applyCompaction(
+        conversationId: String,
+        anchorSummary: String,
+        compactedUpToMessageId: String
+    ) {
+        synchronized(lock) {
+            val updated = _conversations.value.map { convo ->
+                if (convo.id != conversationId) convo
+                else convo.copy(
+                    anchorSummary = anchorSummary,
+                    compactedUpToMessageId = compactedUpToMessageId,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            }
+            _conversations.value = updated
+            storage.saveConversations(updated)
+        }
+    }
+
+    fun toggleAttachmentPin(
+        conversationId: String,
+        messageId: String,
+        localPath: String
+    ) {
+        synchronized(lock) {
+            val updated = _conversations.value.map { convo ->
+                if (convo.id != conversationId) convo
+                else convo.copy(
+                    messages = convo.messages.map { msg ->
+                        if (msg.id != messageId) msg
+                        else msg.copy(
+                            attachments = msg.attachments.map { att ->
+                                if (att.localPath == localPath) att.copy(isPinned = !att.isPinned) else att
+                            }
+                        )
+                    }
+                )
+            }
+            _conversations.value = updated
+            storage.saveConversations(updated)
+        }
+    }
+
+    fun updateConversationAgentConfig(
+        conversationId: String,
+        agentModeEnabled: Boolean? = null,
+        agentProfile: AgentProfile? = null,
+        workspaceId: String? = null
+    ) {
+        synchronized(lock) {
+            val updated = _conversations.value.map { convo ->
+                if (convo.id != conversationId) convo
+                else convo.copy(
+                    agentModeEnabled = agentModeEnabled ?: convo.agentModeEnabled,
+                    agentProfile = agentProfile ?: convo.agentProfile,
+                    workspaceId = workspaceId ?: convo.workspaceId
+                )
+            }
+            _conversations.value = updated
+            storage.saveConversations(updated)
+        }
+    }
+
     fun flush() {
         synchronized(lock) {
             storage.saveConversations(_conversations.value)

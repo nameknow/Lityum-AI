@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -41,18 +42,26 @@ fun ThinkingCard(
     val hasContent = thinkingText.isNotBlank()
     if (!hasContent && !isStreaming) return
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
 
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        color = ClaudeColors.Surface,
+        color = ClaudeColors.SurfaceLow,
         border = BorderStroke(1.dp, ClaudeColors.BorderSubtle)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (hasContent) Modifier.clickable { expanded = !expanded } else Modifier)
+                    .then(
+                        if (hasContent) {
+                            Modifier.clickable {
+                                LityumMotion.tapHaptic(haptic)
+                                expanded = !expanded
+                            }
+                        } else Modifier
+                    )
                     .padding(horizontal = 13.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -88,8 +97,8 @@ fun ThinkingCard(
             }
             AnimatedVisibility(
                 visible = expanded && hasContent,
-                enter = expandVertically(),
-                exit = shrinkVertically()
+                enter = expandVertically(animationSpec = LityumMotion.CardExpandSpec),
+                exit = shrinkVertically(animationSpec = LityumMotion.CardShrinkSpec)
             ) {
                 Column {
                     HorizontalDivider(color = ClaudeColors.BorderSubtle)

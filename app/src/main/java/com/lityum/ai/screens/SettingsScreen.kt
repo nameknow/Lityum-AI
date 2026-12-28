@@ -112,6 +112,19 @@ fun SettingsScreen(
             }
 
             item {
+                SettingsThemeAndBudgetSection(
+                    selectedPalette = settings.themePalette,
+                    sessionBudgetUsd = settings.sessionBudgetUsd,
+                    onSelectPalette = { palette ->
+                        container.storage.updateSettings { it.copy(themePalette = palette) }
+                    },
+                    onSelectBudget = { budget ->
+                        container.storage.updateSettings { it.copy(sessionBudgetUsd = budget) }
+                    }
+                )
+            }
+
+            item {
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = ClaudeColors.BorderSubtle)
                 Text("Kişisel Talimat ve Hafıza", style = MaterialTheme.typography.titleMedium, color = ClaudeColors.TextPrimary)
                 Text(
@@ -134,7 +147,7 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ClaudeColors.Accent,
-                        contentColor = Color(0xFF1A110D)
+                        contentColor = ClaudeColors.OnAccent
                     ),
                     onClick = {
                         container.storage.updateSettings { it.copy(customMemory = memoryDraft.trim()) }

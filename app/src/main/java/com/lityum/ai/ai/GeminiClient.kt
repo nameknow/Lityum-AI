@@ -133,26 +133,32 @@ class GeminiClient(
         emitEvent(LlmStreamEvent.Completed)
     }
 
-    private fun buildPayload(request: LlmRequest, includeThinkingConfig: Boolean): String = buildJsonObject {
+    internal fun buildPayload(request: LlmRequest, includeThinkingConfig: Boolean): String = buildJsonObject {
         put("systemInstruction", buildJsonObject {
             put("parts", buildJsonArray {
                 add(buildJsonObject { put("text", request.staticSystemPrefix) })
-                if (request.dynamicContextSuffix.isNotBlank()) {
-                    add(buildJsonObject { put("text", request.dynamicContextSuffix) })
-                }
             })
         })
+        val lastUserIndex = request.messages.indexOfLast { it.role == LlmRole.USER }
+        val hasDynamicSuffix = request.dynamicContextSuffix.isNotBlank()
         put("contents", buildJsonArray {
             val idxRef = intArrayOf(0)
             while (idxRef[0] < request.messages.size) {
-                val msg = request.messages[idxRef[0]]
+                val curIdx = idxRef[0]
+                val msg = request.messages[curIdx]
                 when (msg.role) {
                     LlmRole.USER -> {
+                        val effectiveText = if (curIdx == lastUserIndex && hasDynamicSuffix) {
+                            if (msg.text.isNotEmpty()) "${msg.text}\n\n${request.dynamicContextSuffix}"
+                            else request.dynamicContextSuffix
+                        } else {
+                            msg.text
+                        }
                         add(buildJsonObject {
                             put("role", "user")
                             put("parts", buildJsonArray {
-                                if (msg.text.isNotEmpty()) {
-                                    add(buildJsonObject { put("text", msg.text) })
+                                if (effectiveText.isNotEmpty()) {
+                                    add(buildJsonObject { put("text", effectiveText) })
                                 }
                                 msg.images.forEach { img ->
                                     add(buildJsonObject {
@@ -212,6 +218,14 @@ class GeminiClient(
                         })
                     }
                 }
+            }
+            if (lastUserIndex < 0 && hasDynamicSuffix) {
+                add(buildJsonObject {
+                    put("role", "user")
+                    put("parts", buildJsonArray {
+                        add(buildJsonObject { put("text", request.dynamicContextSuffix) })
+                    })
+                })
             }
         })
         if (request.tools.isNotEmpty()) {

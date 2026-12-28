@@ -3,10 +3,10 @@ package com.lityum.ai.screens
 import android.os.SystemClock
 import com.lityum.ai.AppContainer
 import com.lityum.ai.ai.AgentEvent
+import com.lityum.ai.ai.AgentRunConfig
 import com.lityum.ai.data.ApiProfile
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.ChatMessage
-import com.lityum.ai.data.LityumSkill
 import com.lityum.ai.data.MessageRole
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -22,9 +22,11 @@ internal fun launchAssistantTurn(
     convoId: String,
     profile: ApiProfile,
     historySnapshot: List<ChatMessage>,
-    activeSlashSkill: LityumSkill? = null,
+    runConfig: AgentRunConfig,
     onStreamingChanged: (String?) -> Unit,
     onToolStatus: (String?) -> Unit,
+    onMaskedSavedTokens: (Int) -> Unit = {},
+    onPhaseOrVerifyHaptic: () -> Unit = {},
     onFinished: () -> Unit
 ): Job {
     val modelDisplayName = profile.label.ifBlank { profile.modelId }
@@ -69,7 +71,12 @@ internal fun launchAssistantTurn(
         }
 
         try {
-            container.agentLoop.runTurn(profile, historySnapshot, activeSlashSkill).collect { ev ->
+            container.agentLoop.runTurn(
+                profile = profile,
+                history = historySnapshot,
+                activeSlashSkill = runConfig.activeSlashSkill,
+                runConfig = runConfig
+            ).collect { ev ->
                 when (ev) {
                     is AgentEvent.ThinkingDelta -> {
                         val isFirst = thinkBuf.isEmpty()
@@ -101,9 +108,29 @@ internal fun launchAssistantTurn(
                             it.copy(webSources = ev.sources)
                         }
                     }
+                    is AgentEvent.ContextCompacted -> {
+                        onToolStatus("Bağlam sıkıştırıldı (${ev.beforeTokens} -> ${ev.afterTokens} tok)")
+                    }
+                    is AgentEvent.PhaseChanged -> {
+                        onPhaseOrVerifyHaptic()
+                        onToolStatus("${ev.phase.label} (${ev.profile.label})")
+                    }
+                    is AgentEvent.PlanReadyForApproval -> {
+                        flushUiIfNeeded(force = true)
+                        onPhaseOrVerifyHaptic()
+                        onToolStatus("Plan hazır — onay bekleniyor")
+                    }
+                    is AgentEvent.VerifyReportReady -> {
+                        onPhaseOrVerifyHaptic()
+                        onToolStatus("VERIFY: ${ev.report.summary}")
+                    }
+                    is AgentEvent.BudgetWarning -> {
+                        onToolStatus("Oturum bütçe eşiğine ulaşıldı")
+                    }
                     is AgentEvent.Done -> {
                         dirtyText = false
                         dirtyThinking = false
+                        onMaskedSavedTokens(ev.maskedSavedTokens)
                         container.chatRepository.updateMessage(convoId, assistantId, persistToDisk = true) {
                             it.copy(
                                 text = ev.finalText,
@@ -134,6 +161,8 @@ internal fun launchAssistantTurn(
             container.chatRepository.flush()
         } finally {
             container.resolveMcpApproval(false)
+            container.resolveLoopApproval(false)
+            container.resolveBudgetApproval(false)
             onStreamingChanged(null)
             onToolStatus(null)
             onFinished()

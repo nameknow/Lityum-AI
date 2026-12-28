@@ -24,7 +24,7 @@ data class ExtractedDocument(
 
 object DocumentExtractor {
     const val MAX_FILE_BYTES = 15L * 1024L * 1024L
-    const val MAX_EXTRACTED_CHARS = 18_000
+    const val MAX_EXTRACTED_CHARS = 100_000
     private const val MIN_PDF_TEXT_CHARS = 80
     private const val MAX_STREAM_INFLATE_BYTES = 2 * 1024 * 1024
     private const val MAX_TOTAL_INFLATE_BYTES = 8 * 1024 * 1024

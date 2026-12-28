@@ -234,6 +234,57 @@ class ModuleSandboxRunner(
         }
     }
 
+    suspend fun evaluateVerificationScript(
+        script: String,
+        inputJson: String = "{}",
+        timeoutMs: Long = 5_000L
+    ): ModuleRunResult = withContext(Dispatchers.IO) {
+        val startedAt = System.currentTimeMillis()
+        if (!isSupported()) {
+            return@withContext ModuleRunResult(
+                ok = false,
+                output = "Android İzole JS Sandbox desteklenmiyor; statik doğrulama kullanıldı.",
+                durationMs = System.currentTimeMillis() - startedAt
+            )
+        }
+        val cleanInput = inputJson.trim().ifBlank { "{}" }
+        val activeSandbox = runCatching { getOrCreateSandbox() }.getOrElse { err ->
+            return@withContext ModuleRunResult(false, "Sandbox başlatılamadı: ${err.message}", durationMs = System.currentTimeMillis() - startedAt)
+        }
+        val isolate = runCatching {
+            if (activeSandbox.isFeatureSupported(JavaScriptSandbox.JS_FEATURE_ISOLATE_MAX_HEAP_SIZE)) {
+                activeSandbox.createIsolate(IsolateStartupParameters().apply { maxHeapSizeBytes = MAX_HEAP_BYTES })
+            } else {
+                activeSandbox.createIsolate()
+            }
+        }.getOrElse { err ->
+            resetSandbox()
+            return@withContext ModuleRunResult(false, "İzole ortam oluşturulamadı: ${err.message}", durationMs = System.currentTimeMillis() - startedAt)
+        }
+        try {
+            val wrapped = """
+                const __input = $cleanInput;
+                (() => {
+                    const __result = (() => { $script })();
+                    return typeof __result === 'string' ? __result : JSON.stringify(__result ?? { ok: true });
+                })();
+            """.trimIndent()
+            val future = isolate.evaluateJavaScriptAsync(wrapped)
+            val raw = try {
+                future.get(timeoutMs.coerceIn(500L, 10_000L), TimeUnit.MILLISECONDS)
+            } catch (_: TimeoutException) {
+                future.cancel(true)
+                return@withContext ModuleRunResult(false, "Doğrulama betiği zaman aşımına uğradı (${timeoutMs}ms).", durationMs = System.currentTimeMillis() - startedAt)
+            }
+            val (clipped, truncated) = ModuleValidator.truncateOutput(raw)
+            ModuleRunResult(true, clipped.ifBlank { "ok" }, durationMs = System.currentTimeMillis() - startedAt, truncated = truncated)
+        } catch (e: Exception) {
+            ModuleRunResult(false, "JS doğrulama hatası: ${e.cause?.message ?: e.message}", durationMs = System.currentTimeMillis() - startedAt)
+        } finally {
+            runCatching { isolate.close() }
+        }
+    }
+
     private companion object {
         const val MAX_HEAP_BYTES = 64L * 1024L * 1024L
         const val CONNECT_TIMEOUT_MS = 8_000L

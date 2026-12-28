@@ -53,7 +53,9 @@ data class AppSettings(
     val activeProfileId: String? = null,
     val activeConversationId: String? = null,
     val thinkingEffort: ThinkingEffort = ThinkingEffort.OFF,
-    val webSearchEnabled: Boolean = true
+    val webSearchEnabled: Boolean = true,
+    val themePalette: ThemePaletteId = ThemePaletteId.CLAUDE_CHARCOAL,
+    val sessionBudgetUsd: Double = 0.0
 )
 
 @Serializable
@@ -94,7 +96,10 @@ data class ChatAttachment(
     val mimeType: String = "image/png",
     val isAiGenerated: Boolean = false,
     val displayName: String? = null,
-    val extractedText: String? = null
+    val extractedText: String? = null,
+    val isPinned: Boolean = false,
+    val indexedDocId: String? = null,
+    val charCount: Int = 0
 ) {
     val isImage: Boolean get() = mimeType.startsWith("image/", ignoreCase = true)
 }
@@ -137,5 +142,10 @@ data class Conversation(
     val id: String,
     val title: String,
     val messages: List<ChatMessage> = emptyList(),
-    val updatedAtMs: Long = System.currentTimeMillis()
+    val updatedAtMs: Long = System.currentTimeMillis(),
+    val anchorSummary: String? = null,
+    val compactedUpToMessageId: String? = null,
+    val agentModeEnabled: Boolean = false,
+    val agentProfile: AgentProfile = AgentProfile.AUTO,
+    val workspaceId: String? = null
 )

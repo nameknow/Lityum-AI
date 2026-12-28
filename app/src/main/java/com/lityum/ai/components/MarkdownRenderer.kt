@@ -44,9 +44,11 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun MarkdownContent(
     markdown: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPreviewCode: ((language: String, code: String) -> Unit)? = null
 ) {
-    val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
+    val palette = LocalLityumPalette.current
+    val blocks = remember(markdown, palette.id) { parseMarkdownBlocks(markdown) }
     SelectionContainer {
         Column(
             modifier = modifier.fillMaxWidth(),
@@ -60,7 +62,7 @@ fun MarkdownContent(
                         style = MaterialTheme.typography.bodyLarge,
                         color = ClaudeColors.TextPrimary
                     )
-                    is MdBlock.CodeBlock -> CodeBlockCard(block.language, block.code)
+                    is MdBlock.CodeBlock -> CodeBlockCard(block.language, block.code, onPreviewCode)
                     is MdBlock.MathBlock -> MathBlockCard(block.latex)
                     is MdBlock.BulletItem -> ListItemRow("•", block.text)
                     is MdBlock.NumberedItem -> ListItemRow(block.number, block.text)
@@ -121,7 +123,7 @@ private fun QuoteBlock(text: String) {
         modifier = Modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
-            .background(ClaudeColors.Surface, RoundedCornerShape(8.dp))
+            .background(ClaudeColors.SurfaceLow, RoundedCornerShape(8.dp))
             .padding(end = 10.dp, top = 8.dp, bottom = 8.dp)
     ) {
         Box(
@@ -140,13 +142,22 @@ private fun QuoteBlock(text: String) {
     }
 }
 
+private val PREVIEWABLE_LANGS = setOf("html", "htm", "svg", "mermaid", "js", "javascript", "css")
+
 @Composable
-private fun CodeBlockCard(language: String, code: String) {
+private fun CodeBlockCard(
+    language: String,
+    code: String,
+    onPreviewCode: ((String, String) -> Unit)?
+) {
     val context = LocalContext.current
-    val highlighted = remember(code) { highlightCode(code) }
+    val palette = LocalLityumPalette.current
+    val highlighted = remember(code, palette.id) { highlightCode(code) }
+    val normalizedLang = language.trim().lowercase()
+    val canPreview = onPreviewCode != null && normalizedLang in PREVIEWABLE_LANGS
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF141310),
+        color = ClaudeColors.CodeBg,
         border = BorderStroke(1.dp, ClaudeColors.BorderSubtle),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -164,24 +175,35 @@ private fun CodeBlockCard(language: String, code: String) {
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                     color = ClaudeColors.TextSecondary
                 )
-                TextButton(
-                    onClick = {
-                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cb?.setPrimaryClip(ClipData.newPlainText("Lityum Kod", code))
-                        Toast.makeText(context, "Kod kopyalandı", Toast.LENGTH_SHORT).show()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (canPreview) {
+                        TextButton(onClick = { onPreviewCode?.invoke(normalizedLang, code) }) {
+                            Text(
+                                text = "Önizle",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ClaudeColors.AccentText
+                            )
+                        }
                     }
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ContentCopy,
-                        contentDescription = "Kopyala",
-                        tint = ClaudeColors.TextSecondary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = " Kopyala",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ClaudeColors.TextSecondary
-                    )
+                    TextButton(
+                        onClick = {
+                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cb?.setPrimaryClip(ClipData.newPlainText("Lityum Kod", code))
+                            Toast.makeText(context, "Kod kopyalandı", Toast.LENGTH_SHORT).show()
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Kopyala",
+                            tint = ClaudeColors.TextSecondary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = " Kopyala",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ClaudeColors.TextSecondary
+                        )
+                    }
                 }
             }
             HorizontalDivider(color = ClaudeColors.BorderSubtle)
