@@ -15,6 +15,22 @@ class LlmHttpException(val code: Int, message: String) : IOException(message)
 
 private val errorJson = Json { ignoreUnknownKeys = true }
 
+fun isRetryableHttpCode(code: Int?): Boolean =
+    code == 429 || code == 500 || code == 502 || code == 503 || code == 504
+
+fun isRetryableStreamError(httpCode: Int?, message: String?): Boolean {
+    if (isRetryableHttpCode(httpCode)) return true
+    val lower = message.orEmpty().lowercase()
+    return lower.contains("(503)") ||
+        lower.contains("(502)") ||
+        lower.contains("(504)") ||
+        lower.contains("(429)") ||
+        lower.contains("high demand") ||
+        lower.contains("overloaded") ||
+        lower.contains("temporarily unavailable") ||
+        lower.contains("try again later")
+}
+
 /**
  * Executes an SSE request on the caller's coroutine context (callers MUST apply
  * `.flowOn(Dispatchers.IO)` on the enclosing Flow) so `onEvent` emissions never

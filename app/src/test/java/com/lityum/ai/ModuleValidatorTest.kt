@@ -3,6 +3,8 @@ package com.lityum.ai
 import com.lityum.ai.data.InstalledModule
 import com.lityum.ai.data.LityumModuleManifest
 import com.lityum.ai.data.ModuleValidator
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -57,9 +59,21 @@ class ModuleValidatorTest {
     }
 
     @Test
-    fun formatPromptIndexOmitsDisabledModulesAndStaysEmptyWhenNone() {
+    fun formatPromptIndexOmitsDisabledModulesAndIncludesParamHints() {
+        val schema = Json.parseToJsonElement(
+            """{"type":"object","required":["operation"],"properties":{"operation":{"type":"string","enum":["equation.quadratic","expression.evaluate"]},"steps":{"type":"boolean"}}}"""
+        ).jsonObject
         val enabled = InstalledModule(
             manifest = LityumModuleManifest(id = "calc", name = "Calc", description = "Fast math"),
+            enabled = true
+        )
+        val withSchema = InstalledModule(
+            manifest = LityumModuleManifest(
+                id = "lityum-math",
+                name = "Math",
+                description = "Solves math",
+                inputSchema = schema
+            ),
             enabled = true
         )
         val disabled = InstalledModule(
@@ -68,6 +82,14 @@ class ModuleValidatorTest {
         )
         assertEquals("", ModuleValidator.formatPromptIndex(listOf(disabled)))
         assertEquals("- calc: Fast math", ModuleValidator.formatPromptIndex(listOf(enabled, disabled)))
+        assertEquals(
+            "- lityum-math: Solves math | params: operation*, steps",
+            ModuleValidator.formatPromptIndex(listOf(withSchema))
+        )
+
+        val compact = ModuleValidator.formatCompactSchema(schema)
+        assertTrue(compact.contains("operation*:string[equation.quadratic|expression.evaluate]"))
+        assertTrue(compact.contains("steps:boolean"))
     }
 
     @Test

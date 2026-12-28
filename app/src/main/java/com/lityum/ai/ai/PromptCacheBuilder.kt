@@ -83,7 +83,7 @@ object PromptCacheBuilder {
             add(
                 LlmToolSpec(
                     name = "load_tool_guide",
-                    description = "Load full guide for a tool ($guideTargets).",
+                    description = "Load full guide only when a tool's schema is unclear ($guideTargets).",
                     parametersSchemaJson = """{"type":"object","properties":{"tool_name":{"type":"string"}},"required":["tool_name"]}"""
                 )
             )
@@ -132,8 +132,8 @@ object PromptCacheBuilder {
                 add(
                     LlmToolSpec(
                         name = "module_tool",
-                        description = "Describe or run installed on-device deterministic modules (list|describe|run).",
-                        parametersSchemaJson = """{"type":"object","properties":{"action":{"type":"string"},"id":{"type":"string"},"params":{"type":"object"}},"required":["action"]}"""
+                        description = "On-device modules: action=describe(id) | run(id,params) | batch(calls:[{id,params}]) | list.",
+                        parametersSchemaJson = """{"type":"object","properties":{"action":{"type":"string"},"id":{"type":"string"},"params":{"type":"object"},"calls":{"type":"array","items":{"type":"object"}}},"required":["action"]}"""
                     )
                 )
             }

@@ -38,7 +38,8 @@ fun ThinkingCard(
     isStreaming: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    if (thinkingText.isBlank() && !isStreaming) return
+    val hasContent = thinkingText.isNotBlank()
+    if (!hasContent && !isStreaming) return
     var expanded by rememberSaveable { mutableStateOf(false) }
 
     Surface(
@@ -51,7 +52,7 @@ fun ThinkingCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { expanded = !expanded }
+                    .then(if (hasContent) Modifier.clickable { expanded = !expanded } else Modifier)
                     .padding(horizontal = 13.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -76,15 +77,17 @@ fun ThinkingCard(
                         color = ClaudeColors.Accent
                     )
                 }
-                Icon(
-                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = if (expanded) "Daralt" else "Genişlet",
-                    tint = ClaudeColors.TextSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
+                if (hasContent) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (expanded) "Daralt" else "Genişlet",
+                        tint = ClaudeColors.TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
             AnimatedVisibility(
-                visible = expanded,
+                visible = expanded && hasContent,
                 enter = expandVertically(),
                 exit = shrinkVertically()
             ) {

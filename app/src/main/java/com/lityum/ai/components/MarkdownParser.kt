@@ -17,6 +17,7 @@ internal sealed interface MdBlock {
     data class Heading(val level: Int, val text: String) : MdBlock
     data class Paragraph(val text: String) : MdBlock
     data class CodeBlock(val language: String, val code: String) : MdBlock
+    data class MathBlock(val latex: String) : MdBlock
     data class BulletItem(val text: String) : MdBlock
     data class NumberedItem(val number: String, val text: String) : MdBlock
     data class Quote(val text: String) : MdBlock
@@ -46,6 +47,39 @@ internal fun parseMarkdownBlocks(raw: String): List<MdBlock> {
             }
             if (i < lines.size) i++
             out.add(MdBlock.CodeBlock(lang, codeBuf.toString()))
+            continue
+        }
+        if (trimmed.startsWith("$$") || trimmed.startsWith("\\[")) {
+            val isBracket = trimmed.startsWith("\\[")
+            val openDelim = if (isBracket) "\\[" else "$$"
+            val closeDelim = if (isBracket) "\\]" else "$$"
+            val rest = trimmed.removePrefix(openDelim).trim()
+            if (rest.endsWith(closeDelim) && rest.length > closeDelim.length) {
+                out.add(MdBlock.MathBlock(rest.removeSuffix(closeDelim).trim()))
+                i++
+                continue
+            }
+            val mathBuf = StringBuilder()
+            if (rest.isNotEmpty()) mathBuf.append(rest)
+            i++
+            while (i < lines.size) {
+                val cur = lines[i].trim()
+                if (cur.endsWith(closeDelim)) {
+                    val beforeClose = cur.removeSuffix(closeDelim).trim()
+                    if (beforeClose.isNotEmpty()) {
+                        if (mathBuf.isNotEmpty()) mathBuf.append('\n')
+                        mathBuf.append(beforeClose)
+                    }
+                    i++
+                    break
+                }
+                if (mathBuf.isNotEmpty()) mathBuf.append('\n')
+                mathBuf.append(lines[i])
+                i++
+            }
+            if (mathBuf.isNotEmpty()) {
+                out.add(MdBlock.MathBlock(mathBuf.toString().trim()))
+            }
             continue
         }
         if (trimmed == "---" || trimmed == "***" || trimmed == "___") {
@@ -94,9 +128,10 @@ internal fun parseMarkdownBlocks(raw: String): List<MdBlock> {
         i++
         while (i < lines.size) {
             val next = lines[i].trim()
-            if (next.isEmpty() || next.startsWith("```") || next.startsWith("#") ||
-                next.startsWith(">") || next.startsWith("- ") || next.startsWith("* ") ||
-                next.startsWith("|") || next == "---" || NUMBERED_REGEX.matches(next)
+            if (next.isEmpty() || next.startsWith("```") || next.startsWith("$$") ||
+                next.startsWith("\\[") || next.startsWith("#") || next.startsWith(">") ||
+                next.startsWith("- ") || next.startsWith("* ") || next.startsWith("|") ||
+                next == "---" || NUMBERED_REGEX.matches(next)
             ) break
             para.append('\n').append(lines[i])
             i++
@@ -120,6 +155,24 @@ internal fun parseInlineMarkdown(text: String): AnnotatedString = buildAnnotated
     var idx = 0
     while (idx < text.length) {
         when {
+            text.startsWith("\\(", idx) -> {
+                val end = text.indexOf("\\)", idx + 2)
+                if (end > idx + 2) {
+                    append(formatInlineLatex(text.substring(idx + 2, end)))
+                    idx = end + 2
+                } else {
+                    append("\\("); idx += 2
+                }
+            }
+            text[idx] == '$' -> {
+                val end = findInlineMathEnd(text, idx)
+                if (end > idx + 1) {
+                    append(formatInlineLatex(text.substring(idx + 1, end)))
+                    idx = end + 1
+                } else {
+                    append('$'); idx++
+                }
+            }
             text.startsWith("**", idx) -> {
                 val end = text.indexOf("**", idx + 2)
                 if (end > idx + 2) {

@@ -80,16 +80,20 @@ fun ChatMessageBubble(
             horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (!isUser && (!message.thinkingText.isNullOrBlank() || (isStreaming && thinkingEnabled && message.text.isEmpty()))) {
-                ThinkingCard(thinkingText = message.thinkingText.orEmpty(), isStreaming = isStreaming && message.text.isEmpty())
-            } else if (!isUser && isStreaming && !thinkingEnabled && message.text.isEmpty() && !message.isError) {
+            if (!isUser && !message.thinkingText.isNullOrBlank()) {
+                ThinkingCard(thinkingText = message.thinkingText, isStreaming = isStreaming && message.text.isEmpty())
+            } else if (!isUser && isStreaming && message.text.isEmpty() && !message.isError) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp)
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = ClaudeColors.Accent)
-                    Text("Yanıtlanıyor...", style = MaterialTheme.typography.bodySmall, color = ClaudeColors.TextSecondary)
+                    Text(
+                        text = if (thinkingEnabled) "Düşünüyor..." else "Yanıtlanıyor...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ClaudeColors.TextSecondary
+                    )
                 }
             }
 

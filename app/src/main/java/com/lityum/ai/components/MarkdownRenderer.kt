@@ -61,6 +61,7 @@ fun MarkdownContent(
                         color = ClaudeColors.TextPrimary
                     )
                     is MdBlock.CodeBlock -> CodeBlockCard(block.language, block.code)
+                    is MdBlock.MathBlock -> MathBlockCard(block.latex)
                     is MdBlock.BulletItem -> ListItemRow("•", block.text)
                     is MdBlock.NumberedItem -> ListItemRow(block.number, block.text)
                     is MdBlock.Quote -> QuoteBlock(block.text)

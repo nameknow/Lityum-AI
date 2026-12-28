@@ -34,18 +34,22 @@ class GeminiClient(
 
     override fun stream(request: LlmRequest): Flow<LlmStreamEvent> = flow {
         val url = "${ProviderId.GEMINI.baseUrl}/models/${request.modelId}:streamGenerateContent?alt=sse"
-        val shouldTryThinking = request.thinkingEffort != ThinkingEffort.OFF &&
-            supportsThinkingConfig(request.modelId)
+        val shouldTryThinkingConfig = supportsThinkingConfig(request.modelId)
         try {
-            executeStream(url, request, includeThinking = shouldTryThinking) { emit(it) }
+            executeStream(url, request, includeThinkingConfig = shouldTryThinkingConfig) { emit(it) }
         } catch (e: LlmHttpException) {
-            if (shouldTryThinking && e.code == 400 && e.message.orEmpty().contains("thinking", ignoreCase = true)) {
+            if (shouldTryThinkingConfig && e.code == 400 && isThinkingParamError(e.message)) {
                 try {
-                    executeStream(url, request, includeThinking = false) { emit(it) }
+                    executeStream(url, request, includeThinkingConfig = false) { emit(it) }
                 } catch (retryErr: CancellationException) {
                     throw retryErr
                 } catch (retryErr: Exception) {
-                    emit(LlmStreamEvent.Error(retryErr.message ?: "Gemini isteği başarısız oldu.", (retryErr as? LlmHttpException)?.code))
+                    emit(
+                        LlmStreamEvent.Error(
+                            retryErr.message ?: "Gemini isteği başarısız oldu.",
+                            (retryErr as? LlmHttpException)?.code
+                        )
+                    )
                 }
             } else {
                 emit(LlmStreamEvent.Error(e.message ?: "Gemini HTTP hatası.", e.code))
@@ -60,16 +64,18 @@ class GeminiClient(
     private suspend fun executeStream(
         url: String,
         request: LlmRequest,
-        includeThinking: Boolean,
+        includeThinkingConfig: Boolean,
         emitEvent: suspend (LlmStreamEvent) -> Unit
     ) {
-        val body = buildPayload(request, includeThinking)
+        val body = buildPayload(request, includeThinkingConfig)
         val httpReq = Request.Builder()
             .url(url)
             .addHeader("x-goog-api-key", request.apiKey)
             .addHeader("Accept", "text/event-stream")
             .post(body.toRequestBody(mediaType))
             .build()
+
+        var carriedThoughtSig: String? = null
 
         httpClient.streamSse(httpReq) { _, data ->
             if (data.isBlank() || data == "[DONE]") return@streamSse
@@ -94,8 +100,11 @@ class GeminiClient(
             for (element in parts) {
                 val part = element as? JsonObject ?: continue
                 val isThought = part["thought"]?.jsonPrimitive?.booleanOrNull == true
-                val thoughtSig = part["thoughtSignature"]?.jsonPrimitive?.contentOrNull
+                val partSig = part["thoughtSignature"]?.jsonPrimitive?.contentOrNull
                     ?: part["thought_signature"]?.jsonPrimitive?.contentOrNull
+                if (!partSig.isNullOrBlank()) {
+                    carriedThoughtSig = partSig
+                }
                 val text = part["text"]?.jsonPrimitive?.contentOrNull
                 if (!text.isNullOrEmpty()) {
                     if (isThought) {
@@ -116,7 +125,7 @@ class GeminiClient(
                                 id = id,
                                 name = name,
                                 argumentsJson = args,
-                                thoughtSignature = thoughtSig
+                                thoughtSignature = partSig ?: carriedThoughtSig
                             )
                         )
                     )
@@ -132,7 +141,7 @@ class GeminiClient(
         emitEvent(LlmStreamEvent.Completed)
     }
 
-    private fun buildPayload(request: LlmRequest, includeThinking: Boolean): String = buildJsonObject {
+    private fun buildPayload(request: LlmRequest, includeThinkingConfig: Boolean): String = buildJsonObject {
         put("systemInstruction", buildJsonObject {
             put("parts", buildJsonArray {
                 add(buildJsonObject { put("text", request.staticSystemPrefix) })
@@ -232,15 +241,42 @@ class GeminiClient(
         }
         put("generationConfig", buildJsonObject {
             put("maxOutputTokens", request.maxTokens)
-            if (includeThinking) {
-                put("thinkingConfig", buildJsonObject {
-                    put("includeThoughts", true)
-                    val budget = thinkingBudgetFor(request.thinkingEffort)
-                    if (budget > 0) put("thinkingBudget", budget)
-                })
+            if (includeThinkingConfig) {
+                put("thinkingConfig", buildThinkingConfig(request.modelId, request.thinkingEffort))
             }
         })
     }.toString()
+
+    internal fun buildThinkingConfig(modelId: String, effort: ThinkingEffort): JsonObject = buildJsonObject {
+        val showThoughts = effort != ThinkingEffort.OFF
+        put("includeThoughts", showThoughts)
+        if (usesThinkingLevel(modelId)) {
+            put("thinkingLevel", thinkingLevelFor(effort))
+        } else {
+            put("thinkingBudget", thinkingBudgetFor(effort))
+        }
+    }
+
+    private fun isThinkingParamError(message: String?): Boolean {
+        val lower = message.orEmpty().lowercase()
+        return lower.contains("thinking") || lower.contains("budget") || lower.contains("level")
+    }
+
+    private fun usesThinkingLevel(modelId: String): Boolean {
+        val lower = modelId.lowercase()
+        return lower.contains("gemini-3") ||
+            lower.contains("gemini-4") ||
+            lower.contains("helium") ||
+            lower.contains("neon") ||
+            lower.contains("carbon")
+    }
+
+    private fun thinkingLevelFor(effort: ThinkingEffort): String = when (effort) {
+        ThinkingEffort.OFF -> "MINIMAL"
+        ThinkingEffort.LOW -> "LOW"
+        ThinkingEffort.MEDIUM -> "MEDIUM"
+        ThinkingEffort.HIGH -> "HIGH"
+    }
 
     private fun thinkingBudgetFor(effort: ThinkingEffort): Int = when (effort) {
         ThinkingEffort.OFF -> 0

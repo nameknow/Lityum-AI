@@ -18,6 +18,7 @@ import com.lityum.ai.tools.mcp.McpProtocolHelper
 import com.lityum.ai.tools.mcp.McpRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -117,39 +118,64 @@ class AgentLoop(
                 thinkingEffort = currentSettings.thinkingEffort
             )
 
-            try {
-                client.stream(request).collect { event ->
-                    when (event) {
-                        is LlmStreamEvent.ThinkingDelta -> {
-                            stepThinking.append(event.text)
-                            fullThinking.append(event.text)
-                            emit(AgentEvent.ThinkingDelta(event.text))
+            for (attempt in 0..MAX_TRANSIENT_RETRIES) {
+                streamError = null
+                var streamErrorCode: Int? = null
+                var emittedAnything = false
+                try {
+                    client.stream(request).collect { event ->
+                        when (event) {
+                            is LlmStreamEvent.ThinkingDelta -> {
+                                emittedAnything = true
+                                stepThinking.append(event.text)
+                                fullThinking.append(event.text)
+                                emit(AgentEvent.ThinkingDelta(event.text))
+                            }
+                            is LlmStreamEvent.TextDelta -> {
+                                emittedAnything = true
+                                stepText.append(event.text)
+                                fullText.append(event.text)
+                                emit(AgentEvent.TextDelta(event.text))
+                            }
+                            is LlmStreamEvent.ToolCallReady -> {
+                                emittedAnything = true
+                                pendingCalls.add(event.invocation)
+                            }
+                            is LlmStreamEvent.InlineImageReceived -> {
+                                emittedAnything = true
+                                val saved = storage.saveImageBytes(event.bytes, event.mimeType, prefix = "gem_inline")
+                                val attachment = ChatAttachment(saved.absolutePath, event.mimeType, isAiGenerated = true)
+                                attachments.add(attachment)
+                                emit(AgentEvent.ImageAttached(attachment))
+                            }
+                            is LlmStreamEvent.UsageInfo -> {
+                                stepInput = maxOf(stepInput, event.inputTokens)
+                                stepOutput = maxOf(stepOutput, event.outputTokens)
+                                stepCached = maxOf(stepCached, event.cachedInputTokens)
+                            }
+                            is LlmStreamEvent.Completed -> Unit
+                            is LlmStreamEvent.Error -> {
+                                streamError = event.message
+                                streamErrorCode = event.httpCode
+                            }
                         }
-                        is LlmStreamEvent.TextDelta -> {
-                            stepText.append(event.text)
-                            fullText.append(event.text)
-                            emit(AgentEvent.TextDelta(event.text))
-                        }
-                        is LlmStreamEvent.ToolCallReady -> pendingCalls.add(event.invocation)
-                        is LlmStreamEvent.InlineImageReceived -> {
-                            val saved = storage.saveImageBytes(event.bytes, event.mimeType, prefix = "gem_inline")
-                            val attachment = ChatAttachment(saved.absolutePath, event.mimeType, isAiGenerated = true)
-                            attachments.add(attachment)
-                            emit(AgentEvent.ImageAttached(attachment))
-                        }
-                        is LlmStreamEvent.UsageInfo -> {
-                            stepInput = maxOf(stepInput, event.inputTokens)
-                            stepOutput = maxOf(stepOutput, event.outputTokens)
-                            stepCached = maxOf(stepCached, event.cachedInputTokens)
-                        }
-                        is LlmStreamEvent.Completed -> Unit
-                        is LlmStreamEvent.Error -> streamError = event.message
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    streamError = e.message ?: "Bilinmeyen akış hatası."
+                    streamErrorCode = (e as? LlmHttpException)?.code
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                streamError = e.message ?: "Bilinmeyen akış hatası."
+
+                val canRetry = streamError != null &&
+                    !emittedAnything &&
+                    attempt < MAX_TRANSIENT_RETRIES &&
+                    isRetryableStreamError(streamErrorCode, streamError)
+                if (!canRetry) break
+
+                val nextTry = attempt + 1
+                emit(AgentEvent.ToolProgress("retry", "Sunucu yoğun, yeniden deneniyor ($nextTry/$MAX_TRANSIENT_RETRIES)..."))
+                delay(RETRY_DELAYS_MS[attempt])
             }
 
             totalInputTokens += stepInput
@@ -251,5 +277,7 @@ class AgentLoop(
 
     private companion object {
         const val MAX_STEPS = 8
+        const val MAX_TRANSIENT_RETRIES = 3
+        val RETRY_DELAYS_MS = longArrayOf(1200L, 2500L, 4500L)
     }
 }
