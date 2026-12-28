@@ -21,7 +21,7 @@ internal fun findInlineMathEnd(text: String, start: Int): Int {
     var i = start + 1
     while (i < text.length) {
         val ch = text[i]
-        if (ch == '\n') return -1
+        if (ch == '\n' && i + 1 < text.length && text[i + 1] == '\n') return -1
         if (ch == '\\' && i + 1 < text.length) {
             i += 2
             continue
@@ -83,8 +83,9 @@ internal fun splitMathTokensForBlock(line: String): List<MathToken> {
 }
 
 internal fun formatInlineLatex(rawLatex: String): AnnotatedString = buildAnnotatedString {
+    val normalized = rawLatex.replace('\n', ' ').trim()
     pushStyle(SpanStyle(fontFamily = FontFamily.Serif, color = ClaudeColors.TextPrimary))
-    appendLatexInto(this, rawLatex.trim(), bold = false)
+    appendLatexInto(this, normalized, bold = false)
     pop()
 }
 

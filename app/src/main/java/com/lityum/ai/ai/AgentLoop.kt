@@ -11,6 +11,7 @@ import com.lityum.ai.data.ModuleRepository
 import com.lityum.ai.data.ModuleValidator
 import com.lityum.ai.data.ProviderId
 import com.lityum.ai.data.SkillRepository
+import com.lityum.ai.data.ToolTraceItem
 import com.lityum.ai.data.WebSource
 import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.ToolInvocation
@@ -36,7 +37,8 @@ sealed interface AgentEvent {
         val inputTokens: Int = 0,
         val outputTokens: Int = 0,
         val cachedTokens: Int = 0,
-        val webSources: List<WebSource> = emptyList()
+        val webSources: List<WebSource> = emptyList(),
+        val toolTraces: List<ToolTraceItem> = emptyList()
     ) : AgentEvent
     data class Error(val message: String) : AgentEvent
 }
@@ -94,6 +96,7 @@ class AgentLoop(
         val fullThinking = StringBuilder()
         val attachments = mutableListOf<ChatAttachment>()
         val collectedSources = LinkedHashMap<String, WebSource>()
+        val toolTraces = mutableListOf<ToolTraceItem>()
         var totalInputTokens = 0
         var totalOutputTokens = 0
         var totalCachedTokens = 0
@@ -196,7 +199,8 @@ class AgentLoop(
                         inputTokens = totalInputTokens,
                         outputTokens = totalOutputTokens,
                         cachedTokens = totalCachedTokens,
-                        webSources = collectedSources.values.take(8)
+                        webSources = collectedSources.values.take(8),
+                        toolTraces = toolTraces.toList()
                     )
                 )
                 return@flow
@@ -215,6 +219,7 @@ class AgentLoop(
                 if (call.name == "load_tool_guide") {
                     emit(AgentEvent.ToolProgress(call.name, "Araç kılavuzu yükleniyor..."))
                     val guideText = AgentHistoryBuilder.resolveToolGuide(call.argumentsJson, tools)
+                    toolTraces.add(ToolTraceItem(call.name, "kılavuz: ${call.argumentsJson.take(60)}"))
                     llmMessages.add(LlmMessage(LlmRole.TOOL, guideText, toolCallId = call.id, toolName = call.name))
                     continue
                 }
@@ -226,6 +231,7 @@ class AgentLoop(
 
                 val tool = tools[call.name]
                 if (tool == null) {
+                    toolTraces.add(ToolTraceItem(call.name, "${call.name}: bulunamadı", isError = true))
                     llmMessages.add(LlmMessage(LlmRole.TOOL, "Hata: '${call.name}' adında bir araç bulunamadı.", toolCallId = call.id, toolName = call.name))
                     continue
                 }
@@ -233,9 +239,14 @@ class AgentLoop(
                 emit(AgentEvent.ToolProgress(call.name, AgentHistoryBuilder.toolLabel(call.name)))
                 val result = runCatching { tool.execute(call.argumentsJson) }.getOrElse { err ->
                     emit(AgentEvent.ToolProgress(call.name, "Araç hatası"))
+                    toolTraces.add(ToolTraceItem(call.name, "${call.name}: ${err.message?.take(80) ?: "hata"}", isError = true))
                     llmMessages.add(LlmMessage(LlmRole.TOOL, "Araç çalıştırma hatası: ${err.message}", toolCallId = call.id, toolName = call.name))
                     continue
                 }
+
+                val firstLine = result.output.lineSequence().firstOrNull().orEmpty().take(90)
+                val traceSummary = if (result.isError) "${call.name} hata: $firstLine" else "${call.name}: $firstLine"
+                toolTraces.add(ToolTraceItem(call.name, traceSummary, isError = result.isError))
 
                 if (result.webSources.isNotEmpty()) {
                     result.webSources.forEach { src -> collectedSources.putIfAbsent(src.url, src) }
@@ -263,7 +274,8 @@ class AgentLoop(
                 inputTokens = totalInputTokens,
                 outputTokens = totalOutputTokens,
                 cachedTokens = totalCachedTokens,
-                webSources = collectedSources.values.take(8)
+                webSources = collectedSources.values.take(8),
+                toolTraces = toolTraces.toList()
             )
         )
     }.flowOn(Dispatchers.IO)

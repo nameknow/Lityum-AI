@@ -83,7 +83,8 @@ internal fun launchAssistantTurn(
                             inputTokens = ev.inputTokens.takeIf { n -> n > 0 },
                             outputTokens = ev.outputTokens.takeIf { n -> n > 0 },
                             cachedTokens = ev.cachedTokens.takeIf { n -> n > 0 },
-                            webSources = ev.webSources.ifEmpty { it.webSources }
+                            webSources = ev.webSources.ifEmpty { it.webSources },
+                            toolTraces = ev.toolTraces
                         )
                     }
                     is AgentEvent.Error -> container.chatRepository.updateMessage(convoId, assistantId, persistToDisk = true) {

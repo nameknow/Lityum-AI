@@ -22,10 +22,10 @@ object PromptCacheBuilder {
         mcpIndex: String = "",
         modulesIndex: String = ""
     ): String {
-        val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z", Locale.US)
-        val nowText = ZonedDateTime.now().format(formatter)
+        val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd z", Locale.US)
+        val todayText = ZonedDateTime.now().format(formatter)
         val sb = StringBuilder()
-        sb.append("[Context]\nTime: ").append(nowText)
+        sb.append("[Context]\nDate: ").append(todayText)
         val trimmedMemory = customMemory.trim()
         if (trimmedMemory.isNotEmpty()) {
             sb.append("\nMemory:\n").append(trimmedMemory)
@@ -108,14 +108,14 @@ object PromptCacheBuilder {
             add(
                 LlmToolSpec(
                     name = "manage_skills",
-                    description = "Read skill instructions or manage skills on user request.",
+                    description = "Read or manage skills on user request.",
                     parametersSchemaJson = """{"type":"object","properties":{"action":{"type":"string"},"id":{"type":"string"},"name":{"type":"string"},"description":{"type":"string"},"instructions":{"type":"string"},"enabled":{"type":"boolean"},"invocation_mode":{"type":"string"}},"required":["action"]}"""
                 )
             )
             add(
                 LlmToolSpec(
                     name = "memory_tool",
-                    description = "Search past chats/L0-L2 memory or save durable facts.",
+                    description = "Search past chats/memory or save durable facts.",
                     parametersSchemaJson = """{"type":"object","properties":{"action":{"type":"string"},"query":{"type":"string"},"id":{"type":"string"},"topic_key":{"type":"string"},"level":{"type":"string"},"title":{"type":"string"},"l0":{"type":"string"},"l1":{"type":"string"},"l2":{"type":"string"},"limit":{"type":"integer"}},"required":["action"]}"""
                 )
             )

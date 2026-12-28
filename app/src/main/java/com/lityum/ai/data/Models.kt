@@ -107,6 +107,13 @@ data class WebSource(
 )
 
 @Serializable
+data class ToolTraceItem(
+    val toolName: String,
+    val summary: String,
+    val isError: Boolean = false
+)
+
+@Serializable
 data class ChatMessage(
     val id: String,
     val role: MessageRole,
@@ -121,7 +128,8 @@ data class ChatMessage(
     val inputTokens: Int? = null,
     val outputTokens: Int? = null,
     val cachedTokens: Int? = null,
-    val webSources: List<WebSource> = emptyList()
+    val webSources: List<WebSource> = emptyList(),
+    val toolTraces: List<ToolTraceItem> = emptyList()
 )
 
 @Serializable

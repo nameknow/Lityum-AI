@@ -48,6 +48,7 @@ import com.lityum.ai.components.BrandIcon
 import com.lityum.ai.components.ClaudeColors
 import com.lityum.ai.components.MarkdownContent
 import com.lityum.ai.components.ThinkingCard
+import com.lityum.ai.components.ToolTraceCard
 import com.lityum.ai.components.WebSourcesBar
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.ChatMessage
@@ -95,6 +96,10 @@ fun ChatMessageBubble(
                         color = ClaudeColors.TextSecondary
                     )
                 }
+            }
+
+            if (!isUser && message.toolTraces.isNotEmpty()) {
+                ToolTraceCard(traces = message.toolTraces)
             }
 
             if (message.attachments.isNotEmpty()) {

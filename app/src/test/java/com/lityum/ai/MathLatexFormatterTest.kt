@@ -29,7 +29,7 @@ class MathLatexFormatterTest {
     }
 
     @Test
-    fun inlineMathEndSkipsCurrencyAndMatchesFormulas() {
+    fun inlineMathEndSkipsCurrencyAndMatchesMultilineFormulas() {
         val currency = "Fiyat \$10 ile \$25 arasında değişiyor."
         assertEquals(-1, findInlineMathEnd(currency, currency.indexOf('$')))
 
@@ -37,6 +37,15 @@ class MathLatexFormatterTest {
         val firstStart = formula.indexOf('$')
         val firstEnd = findInlineMathEnd(formula, firstStart)
         assertEquals("a = 3", formula.substring(firstStart + 1, firstEnd))
+
+        val wrapped = "(Bu noktada \$g(2.09455148) \\approx -1.72 \\times\n10^{-8}\$ olup sıfıra yakındır)."
+        val wStart = wrapped.indexOf('$')
+        val wEnd = findInlineMathEnd(wrapped, wStart)
+        assertTrue(wEnd > wStart)
+        val rendered = formatInlineLatex(wrapped.substring(wStart + 1, wEnd)).text
+        assertTrue(rendered.contains("×"))
+        assertTrue(rendered.contains("≈"))
+        assertFalse(rendered.contains("\\times"))
     }
 
     @Test
