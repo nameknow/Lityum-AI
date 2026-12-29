@@ -1,7 +1,10 @@
 package com.lityum.ai
 
 import com.lityum.ai.ai.AgentHistoryBuilder
+import com.lityum.ai.ai.AgentLoopExecutor
+import com.lityum.ai.ai.AgentTaskStateStore
 import com.lityum.ai.ai.AnthropicClient
+import com.lityum.ai.ai.CallLoopGuard
 import com.lityum.ai.ai.GeminiClient
 import com.lityum.ai.ai.JsonSafe
 import com.lityum.ai.ai.LlmImage
@@ -13,20 +16,30 @@ import com.lityum.ai.ai.arr
 import com.lityum.ai.ai.asObj
 import com.lityum.ai.ai.obj
 import com.lityum.ai.ai.str
+import com.lityum.ai.data.AgentPhase
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.ChatMessage
 import com.lityum.ai.data.InMemoryDocIndexStore
 import com.lityum.ai.data.MessageRole
 import com.lityum.ai.data.ProviderId
+import com.lityum.ai.data.VerifyReport
+import com.lityum.ai.tools.ToolInvocation
+import com.lityum.ai.tools.agent.TaskUpdateTool
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class PromptCacheClientsTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     @Test
     fun anthropicPlacesEphemeralBreakpointOnPenultimateUserMessage() {
@@ -56,6 +69,60 @@ class PromptCacheClientsTest {
         assertNotNull(turn2Cache)
         assertEquals("ephemeral", turn2Cache?.str("type"))
         assertNull(turn3Cache)
+    }
+
+    @Test
+    fun anthropicNeverEmitsConsecutiveUserMessagesAfterRequestVerify() = runBlocking {
+        val store = AgentTaskStateStore(tempFolder.newFolder("agent_verify"))
+        val taskTool = TaskUpdateTool(store) { "convo_1" }
+        val executor = AgentLoopExecutor(mapOf(taskTool.name to taskTool), CallLoopGuard()) { false }
+
+        val call = ToolInvocation("call_verify_1", "task_update", """{"action":"request_verify"}""")
+        val llmMessages = mutableListOf(
+            LlmMessage(LlmRole.USER, "Değişiklikleri doğrula"),
+            LlmMessage(LlmRole.ASSISTANT, "", toolCalls = listOf(call))
+        )
+        val outcome = executor.executeCalls(
+            step = 1,
+            calls = listOf(call),
+            phase = AgentPhase.EXECUTE,
+            agentModeEnabled = true,
+            webSearchEnabled = false,
+            llmMessages = llmMessages,
+            toolTraces = mutableListOf(),
+            collectedSources = LinkedHashMap(),
+            attachments = mutableListOf(),
+            toolStepMap = mutableMapOf(),
+            toolCallIndex = mutableMapOf(),
+            failedCallKeys = mutableSetOf(),
+            conversationId = "convo_1",
+            workspaceId = "default"
+        ) {}
+        assertTrue(outcome.verifyRequested)
+
+        val report = VerifyReport(ok = true, checkedFiles = 2, summary = "2 dosya kontrol edildi — hata yok.")
+        AgentLoopExecutor.appendVerifyReportToLastToolMessage(llmMessages, report)
+
+        val client = AnthropicClient(OkHttpClient())
+        val req = LlmRequest(
+            provider = ProviderId.ANTHROPIC,
+            apiKey = "k",
+            modelId = "claude-sonnet-5-6",
+            staticSystemPrefix = "STATIC",
+            dynamicContextSuffix = "",
+            messages = llmMessages,
+            tools = emptyList()
+        )
+        val root = JsonSafe.parseObjectOrNull(client.buildPayload(req, includeThinking = false))!!
+        val wireMessages = root.arr("messages")!!
+        val roles = wireMessages.mapNotNull { it.asObj()?.str("role") }
+        assertEquals(listOf("user", "assistant", "user"), roles)
+        for (i in 1 until roles.size) {
+            assertFalse("Ardışık aynı rol olmamalı: $roles", roles[i] == roles[i - 1])
+        }
+        val toolResultText = wireMessages.last().asObj()?.arr("content")?.firstOrNull().asObj()?.str("content").orEmpty()
+        assertTrue(toolResultText.contains("[VERIFY PASS]"))
+        assertTrue(toolResultText.contains("2 dosya kontrol edildi"))
     }
 
     @Test

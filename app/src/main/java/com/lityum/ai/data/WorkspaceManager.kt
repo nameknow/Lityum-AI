@@ -16,13 +16,21 @@ class WorkspaceManager(private val workspacesRoot: File) {
     private val indexFile = File(workspacesRoot, "_workspaces.json")
     private val _workspaces = MutableStateFlow<List<WorkspaceInfo>>(emptyList())
     val workspaces: StateFlow<List<WorkspaceInfo>> = _workspaces.asStateFlow()
+    private val _fileCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val fileCounts: StateFlow<Map<String, Int>> = _fileCounts.asStateFlow()
 
     init {
         workspacesRoot.mkdirs()
-        synchronized(lock) { _workspaces.value = loadIndexLocked() }
+        synchronized(lock) {
+            val loaded = loadIndexLocked()
+            _workspaces.value = loaded
+            _fileCounts.value = loaded.associate { it.id to countFilesLocked(it.id) }
+        }
     }
 
     fun listWorkspaces(): List<WorkspaceInfo> = _workspaces.value
+    fun fileCount(workspaceId: String): Int = _fileCounts.value[sanitizeId(workspaceId)] ?: 0
+    fun hasFiles(workspaceId: String): Boolean = fileCount(workspaceId) > 0
 
     fun ensureWorkspace(workspaceId: String?, defaultName: String = "Varsayılan Proje"): WorkspaceInfo =
         synchronized(lock) {
@@ -30,6 +38,7 @@ class WorkspaceManager(private val workspacesRoot: File) {
             val existing = if (cleanId != null) _workspaces.value.firstOrNull { it.id == cleanId } else null
             if (existing != null) {
                 filesDirFor(existing.id).mkdirs()
+                if (existing.id !in _fileCounts.value) refreshFileCountLocked(existing.id)
                 return existing
             }
             val id = cleanId ?: DEFAULT_WORKSPACE_ID
@@ -38,6 +47,7 @@ class WorkspaceManager(private val workspacesRoot: File) {
             filesDirFor(id).mkdirs()
             snapshotsDirFor(id).mkdirs()
             persistIndexLocked((_workspaces.value.filterNot { it.id == id } + info).sortedByDescending { it.updatedAtMs })
+            refreshFileCountLocked(id)
             info
         }
 
@@ -49,6 +59,7 @@ class WorkspaceManager(private val workspacesRoot: File) {
         filesDirFor(id).mkdirs()
         snapshotsDirFor(id).mkdirs()
         persistIndexLocked(listOf(info) + _workspaces.value)
+        _fileCounts.value = _fileCounts.value + (id to 0)
         info
     }
 
@@ -59,6 +70,7 @@ class WorkspaceManager(private val workspacesRoot: File) {
         val updated = _workspaces.value.filterNot { it.id == id }
         val existed = updated.size != _workspaces.value.size
         if (existed) persistIndexLocked(updated)
+        _fileCounts.value = _fileCounts.value - id
         existed
     }
 
@@ -110,6 +122,7 @@ class WorkspaceManager(private val workspacesRoot: File) {
         target.parentFile?.mkdirs()
         writeAtomic(target, content)
         touchWorkspaceLocked(info.id)
+        refreshFileCountLocked(info.id)
         Result.success(snap)
     }
 
@@ -136,6 +149,7 @@ class WorkspaceManager(private val workspacesRoot: File) {
         val snap = createSnapshotLocked(info.id, "delete:$relativePath", relativePath)
         target.delete()
         touchWorkspaceLocked(info.id)
+        refreshFileCountLocked(info.id)
         Result.success(snap)
     }
 
@@ -207,6 +221,7 @@ class WorkspaceManager(private val workspacesRoot: File) {
             restored++
         }
         touchWorkspaceLocked(info.id)
+        _fileCounts.value = _fileCounts.value + (info.id to restored)
         Result.success(restored)
     }
 
@@ -244,6 +259,7 @@ class WorkspaceManager(private val workspacesRoot: File) {
         val id = ensureWorkspace(workspaceId).id
         WorkspaceArchiveHelper.importZipIntoDirectory(filesDirFor(id), stream, ::resolveInside)
             .onSuccess { touchWorkspaceLocked(id) }
+            .also { refreshFileCountLocked(id) }
     }
 
     fun recentFilePaths(workspaceId: String, limit: Int = 15): List<String> =
@@ -284,6 +300,8 @@ class WorkspaceManager(private val workspacesRoot: File) {
     private fun filesDirFor(id: String) = File(File(workspacesRoot, id), "files")
     private fun snapshotsDirFor(id: String) = File(File(workspacesRoot, id), ".snapshots")
     private fun sanitizeId(raw: String) = raw.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(40).ifBlank { DEFAULT_WORKSPACE_ID }
+    private fun countFilesLocked(id: String): Int = filesDirFor(id).takeIf { it.exists() }?.walkTopDown()?.count { it.isFile } ?: 0
+    private fun refreshFileCountLocked(id: String) { _fileCounts.value = _fileCounts.value + (id to countFilesLocked(id)) }
     private fun countLines(file: File): Int = runCatching { file.useLines(Charsets.UTF_8) { it.count() } }.getOrDefault(0)
     private fun writeAtomic(file: File, content: String) {
         val tmp = File(file.parentFile, "${file.name}.tmp")

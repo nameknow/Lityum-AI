@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.WarningAmber
@@ -61,6 +62,7 @@ fun AgentTaskCard(
     pendingBudgetApproval: BudgetApprovalPrompt?,
     onApprovePlan: () -> Unit,
     onDismissPlan: () -> Unit,
+    onResetToPlan: () -> Unit,
     onResolveLoop: (Boolean) -> Unit,
     onResolveBudget: (Boolean) -> Unit,
     modifier: Modifier = Modifier
@@ -181,6 +183,16 @@ fun AgentTaskCard(
                                     ) {
                                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Text(" Onayla ve Uygula", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    }
+                                }
+                            } else if (snapshot.phase == AgentPhase.EXECUTE || snapshot.phase == AgentPhase.VERIFY) {
+                                Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+                                    OutlinedButton(
+                                        onClick = { LityumMotion.tapHaptic(haptic); onResetToPlan() },
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Icon(Icons.Default.Refresh, contentDescription = null, tint = ClaudeColors.TextSecondary, modifier = Modifier.size(15.dp))
+                                        Text(" Yeni Plan", color = ClaudeColors.TextSecondary, maxLines = 1)
                                     }
                                 }
                             }

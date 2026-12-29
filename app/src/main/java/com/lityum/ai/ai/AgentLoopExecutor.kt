@@ -4,9 +4,12 @@ import com.lityum.ai.data.AgentPhase
 import com.lityum.ai.data.ChatAttachment
 import com.lityum.ai.data.LoopGuardPrompt
 import com.lityum.ai.data.ToolTraceItem
+import com.lityum.ai.data.VerifyReport
 import com.lityum.ai.data.WebSource
+import com.lityum.ai.data.WorkspaceManager
 import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.ToolInvocation
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
 
@@ -35,8 +38,10 @@ internal class AgentLoopExecutor(
         toolStepMap: MutableMap<String, Int>,
         toolCallIndex: MutableMap<String, ToolInvocation>,
         failedCallKeys: MutableSet<String>,
+        conversationId: String = "",
+        workspaceId: String = WorkspaceManager.DEFAULT_WORKSPACE_ID,
         emitEvent: suspend (AgentEvent) -> Unit
-    ): StepExecOutcome {
+    ): StepExecOutcome = withContext(AgentExecutionContext(conversationId, workspaceId)) {
         var workspaceMutated = false
         var verifyRequested = false
         val mutatedPaths = mutableListOf<String>()
@@ -93,7 +98,7 @@ internal class AgentLoopExecutor(
                                 toolName = call.name
                             )
                         )
-                        return StepExecOutcome(workspaceMutated, verifyRequested, mutatedPaths, stopByLoopGuard = true)
+                        return@withContext StepExecOutcome(workspaceMutated, verifyRequested, mutatedPaths, stopByLoopGuard = true)
                     }
                     loopGuard.allowOnce(guardDecision.fingerprint)
                 }
@@ -149,13 +154,36 @@ internal class AgentLoopExecutor(
             llmMessages.add(LlmMessage(LlmRole.TOOL, result.output, toolCallId = call.id, toolName = call.name))
         }
 
-        return StepExecOutcome(workspaceMutated, verifyRequested, mutatedPaths, stopByLoopGuard = false)
+        StepExecOutcome(workspaceMutated, verifyRequested, mutatedPaths, stopByLoopGuard = false)
     }
 
     companion object {
         val WORKSPACE_MUTATIONS = setOf("write_file", "patch_file", "delete_file", "rollback", "snapshot")
         private val MEMORY_MUTATIONS = setOf("save", "supersede")
         private val PLAN_BLOCKED_TOOLS = setOf("mcp_tool", "manage_skills", "generate_image")
+
+        fun appendVerifyReportToLastToolMessage(
+            llmMessages: MutableList<LlmMessage>,
+            report: VerifyReport
+        ) {
+            val verifyBlock = buildString {
+                append("[VERIFY ${if (report.ok) "PASS" else "FAIL"}] ${report.summary}")
+                if (report.issues.isNotEmpty()) {
+                    append('\n')
+                    append(report.issues.joinToString("\n") { "- ${it.path}: ${it.message}" })
+                }
+            }
+            val idx = llmMessages.indexOfLast { it.role == LlmRole.TOOL && it.toolName == "task_update" }
+                .takeIf { it >= 0 }
+                ?: llmMessages.indexOfLast { it.role == LlmRole.TOOL }
+            if (idx >= 0) {
+                val target = llmMessages[idx]
+                val combined = if (target.text.isBlank()) verifyBlock else "${target.text}\n\n$verifyBlock"
+                llmMessages[idx] = target.copy(text = combined)
+            } else {
+                llmMessages.add(LlmMessage(LlmRole.USER, verifyBlock))
+            }
+        }
 
         fun checkPhaseIsolation(
             phase: AgentPhase,

@@ -203,7 +203,7 @@ private fun PreviewTabChip(
 private fun IsolatedWebPreview(lang: String, content: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val isLight = ClaudeColors.IsLight
-    val htmlDoc = remember(lang, content, isLight) { buildSandboxedHtml(lang, content, isLight) }
+    val htmlDoc = remember(lang, content, isLight) { ArtifactHtmlBuilder.buildSandboxedHtml(lang, content, isLight) }
     val webView = remember {
         WebView(context).apply {
             settings.javaScriptEnabled = true
@@ -288,43 +288,5 @@ private fun DiffView(diffText: String) {
                 modifier = Modifier.fillMaxWidth().background(bg).padding(horizontal = 6.dp, vertical = 1.dp)
             )
         }
-    }
-}
-
-private fun buildSandboxedHtml(lang: String, content: String, isLight: Boolean): String {
-    val bg = if (isLight) "#F8F5EE" else "#191815"
-    val fg = if (isLight) "#1F1D1A" else "#F2EFE9"
-    val card = if (isLight) "#FFFFFF" else "#24231F"
-    val accent = if (isLight) "#C65D3B" else "#D97757"
-    return when (lang) {
-        "html", "htm" -> content
-        "svg" -> "<html><body style='margin:0;background:$bg;display:flex;align-items:center;justify-content:center;min-height:100vh;'>$content</body></html>"
-        "css" -> "<html><head><style>$content</style></head><body style='background:$bg;color:$fg;font-family:sans-serif;padding:16px'><h3>CSS Önizleme</h3><div class='card box container'>Örnek içerik</div></body></html>"
-        "js", "javascript" -> "<html><body style='background:$bg;color:$fg;font-family:monospace;padding:14px'><pre id='out'></pre><script>const o=document.getElementById('out');console.log=(...a)=>{o.textContent+=a.join(' ')+'\\n'};try{$content}catch(e){o.textContent+='Hata: '+e.message}</script></body></html>"
-        "mermaid" -> {
-            val escaped = content.replace("\\", "\\\\").replace("`", "\\`").replace("</", "<\\/")
-            """
-            <html><body style="margin:0;padding:16px;background:$bg;color:$fg;font-family:sans-serif">
-            <div id="chart"></div><script>
-            const src=`$escaped`.split('\n').map(s=>s.trim()).filter(Boolean);
-            const edges=[];const nodes={};const order=[];
-            const addNode=(id,lbl)=>{if(!nodes[id]){nodes[id]=lbl||id;order.push(id);}else if(lbl){nodes[id]=lbl;}};
-            const parseNode=(raw)=>{const m=raw.match(/^([A-Za-z0-9_]+)(?:\[(.*?)\]|\((.*?)\)|\{(.*?)\})?$/);return m?{id:m[1],lbl:m[2]||m[3]||m[4]||m[1]}:{id:raw,lbl:raw};};
-            for(const ln of src){if(/^(graph|flowchart|sequenceDiagram)/i.test(ln))continue;
-              let m=ln.match(/^(.+?)\s*[-=.]+>\s*(?:\|(.*?)\|\s*)?(.+)$/);
-              if(m){const a=parseNode(m[1].trim()),b=parseNode(m[3].trim());addNode(a.id,a.lbl);addNode(b.id,b.lbl);edges.push({from:a.id,to:b.id,lbl:m[2]||''});continue;}
-              m=ln.match(/^([A-Za-z0-9_]+)\s*-\>>?\s*([A-Za-z0-9_]+)\s*:\s*(.*)$/);
-              if(m){addNode(m[1],m[1]);addNode(m[2],m[2]);edges.push({from:m[1],to:m[2],lbl:m[3]});}
-            }
-            const w=Math.max(320,order.length*150),h=Math.max(220,order.length*82);
-            const pos={};order.forEach((id,i)=>{pos[id]={x:40+(i%2)*140,y:24+i*74};});
-            let svg='<svg width="100%" viewBox="0 0 '+w+' '+h+'" xmlns="http://www.w3.org/2000/svg"><defs><marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="$accent"/></marker></defs>';
-            for(const e of edges){const a=pos[e.from],b=pos[e.to];if(!a||!b)continue;svg+='<line x1="'+(a.x+65)+'" y1="'+(a.y+40)+'" x2="'+(b.x+65)+'" y2="'+b.y+'" stroke="$accent" stroke-width="2" marker-end="url(#ar)"/>';if(e.lbl)svg+='<text x="'+((a.x+b.x)/2+65)+'" y="'+((a.y+b.y)/2+20)+'" fill="$fg" font-size="11" text-anchor="middle">'+e.lbl+'</text>';}
-            for(const id of order){const p=pos[id];svg+='<rect x="'+p.x+'" y="'+p.y+'" width="130" height="40" rx="10" fill="$card" stroke="$accent" stroke-width="1.5"/><text x="'+(p.x+65)+'" y="'+(p.y+25)+'" fill="$fg" font-size="12" text-anchor="middle">'+nodes[id].slice(0,22)+'</text>';}
-            svg+='</svg>';document.getElementById('chart').innerHTML=order.length?svg:'<pre>'+src.join('\n')+'</pre>';
-            </script></body></html>
-            """.trimIndent()
-        }
-        else -> "<html><body style='background:$bg;color:$fg;font-family:monospace;padding:12px'><pre>${content.replace("<", "&lt;")}</pre></body></html>"
     }
 }

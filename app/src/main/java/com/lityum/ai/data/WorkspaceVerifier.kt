@@ -100,6 +100,7 @@ class WorkspaceVerifier(
         var line = 1
         var inSingle = false
         var inDouble = false
+        var inTripleDouble = false
         var inTemplate = false
         var inLineComment = false
         var inBlockComment = false
@@ -114,6 +115,16 @@ class WorkspaceVerifier(
                 if (ch == '*' && next == '/') { inBlockComment = false; i += 2 } else i++
                 continue
             }
+            if (inTripleDouble) {
+                if (ch == '"' && i + 2 < content.length && content[i + 1] == '"' && content[i + 2] == '"') {
+                    while (i + 3 < content.length && content[i + 3] == '"') i++
+                    inTripleDouble = false
+                    i += 3
+                } else {
+                    i++
+                }
+                continue
+            }
             if (inSingle || inDouble || inTemplate) {
                 if (ch == '\\') { i += 2; continue }
                 if (inSingle && ch == '\'') inSingle = false
@@ -123,6 +134,11 @@ class WorkspaceVerifier(
             }
             if (ch == '/' && next == '/') { inLineComment = true; i += 2; continue }
             if (ch == '/' && next == '*') { inBlockComment = true; i += 2; continue }
+            if (ch == '"' && i + 2 < content.length && content[i + 1] == '"' && content[i + 2] == '"') {
+                inTripleDouble = true
+                i += 3
+                continue
+            }
             when (ch) {
                 '\'' -> inSingle = true
                 '"' -> inDouble = true

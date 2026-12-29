@@ -8,6 +8,15 @@ import com.lityum.ai.data.LityumSkill
 import com.lityum.ai.data.ToolTraceItem
 import com.lityum.ai.data.VerifyReport
 import com.lityum.ai.data.WebSource
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+
+data class AgentExecutionContext(
+    val conversationId: String,
+    val workspaceId: String
+) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<AgentExecutionContext>
+}
 
 data class AgentRunConfig(
     val conversationId: String = "",

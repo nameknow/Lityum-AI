@@ -62,6 +62,27 @@ object ObservationMasker {
         return MaskedHistoryResult(out, maskedCount, savedChars)
     }
 
+    fun maskOlderObservationsInPlace(
+        messages: MutableList<LlmMessage>,
+        currentStep: Int,
+        keepRecentSteps: Int = DEFAULT_KEEP_RECENT_STEPS,
+        toolStepMap: Map<String, Int>,
+        toolCallIndex: Map<String, ToolInvocation> = emptyMap()
+    ): MaskedHistoryResult {
+        val masked = maskOlderObservations(
+            messages = messages,
+            currentStep = currentStep,
+            keepRecentSteps = keepRecentSteps,
+            toolStepMap = toolStepMap,
+            toolCallIndex = toolCallIndex
+        )
+        if (masked.maskedCount > 0) {
+            messages.clear()
+            messages.addAll(masked.messages)
+        }
+        return masked
+    }
+
     fun summarizeObservation(
         toolName: String,
         argsJson: String,
@@ -107,7 +128,7 @@ object ObservationMasker {
             }
             "doc_search" -> {
                 val docId = obj?.str("doc_id")
-                val query = obj?.str("query")
+                val query = obj?.str("query")?.replace('\n', ' ')
                 when (action) {
                     "search" -> "search \"${query.orEmpty().take(28)}\" -> ${countHits(rawOutput)} parça"
                     "read_chunk" -> "${docId ?: "belge"} parça okundu ($lines satır)"

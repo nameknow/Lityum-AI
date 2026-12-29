@@ -1,5 +1,6 @@
 package com.lityum.ai.tools.agent
 
+import com.lityum.ai.ai.AgentExecutionContext
 import com.lityum.ai.ai.AgentTaskStateStore
 import com.lityum.ai.ai.JsonSafe
 import com.lityum.ai.ai.arr
@@ -10,6 +11,7 @@ import com.lityum.ai.data.AgentTaskItem
 import com.lityum.ai.data.AgentTaskStatus
 import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.ToolExecutionResult
+import kotlin.coroutines.coroutineContext
 import java.util.Locale
 
 class TaskUpdateTool(
@@ -33,7 +35,8 @@ Actions:
     override suspend fun execute(argumentsJson: String): ToolExecutionResult {
         val obj = JsonSafe.parseObjectOrNull(argumentsJson)
             ?: return err("Geçersiz JSON parametreleri.")
-        val convoId = activeConversationId().ifBlank { "default" }
+        val convoId = (coroutineContext[AgentExecutionContext]?.conversationId?.takeIf { it.isNotBlank() }
+            ?: activeConversationId()).ifBlank { "default" }
         val action = obj.str("action")?.trim()?.lowercase(Locale.ROOT).orEmpty()
 
         return when (action) {

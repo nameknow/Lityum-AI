@@ -27,6 +27,23 @@ data class AgentSessionSnapshot(
     val updatedAtMs: Long = System.currentTimeMillis()
 )
 
+internal fun resolveNextAgentPhase(
+    agentModeEnabled: Boolean,
+    snapshot: AgentSessionSnapshot,
+    phaseOverride: AgentPhase? = null
+): AgentPhase {
+    if (phaseOverride != null) return phaseOverride
+    if (!agentModeEnabled) return AgentPhase.IDLE
+    val allTasksCompleted = snapshot.tasks.isNotEmpty() &&
+        snapshot.tasks.all { it.status == AgentTaskStatus.DONE } &&
+        snapshot.lastVerifyReport?.ok != false
+    return if ((snapshot.phase == AgentPhase.EXECUTE || snapshot.phase == AgentPhase.VERIFY) && !allTasksCompleted) {
+        AgentPhase.EXECUTE
+    } else {
+        AgentPhase.PLAN
+    }
+}
+
 class AgentTaskStateStore(private val stateDir: File) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val lock = Any()

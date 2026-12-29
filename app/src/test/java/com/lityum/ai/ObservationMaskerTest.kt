@@ -70,4 +70,49 @@ class ObservationMaskerTest {
         assertEquals(shortOut, res.messages[1].text)
         assertFalse(res.messages[0].text.contains("\n"))
     }
+
+    @Test
+    fun inPlaceMaskingNeverDoubleCountsSavedCharsAcrossMultiStepLoop() {
+        val out1 = (1..80).joinToString("\n") { "step1 line $it: payload_alpha" }
+        val out2 = (1..60).joinToString("\n") { "step2 line $it: payload_beta" }
+        val llmMessages = mutableListOf(LlmMessage(LlmRole.USER, "start"))
+        val stepMap = mutableMapOf<String, Int>()
+        val callIndex = mutableMapOf<String, ToolInvocation>()
+        var totalSavedChars = 0
+
+        // Step 1 adds c1
+        llmMessages.add(LlmMessage(LlmRole.TOOL, out1, toolCallId = "c1", toolName = "workspace_tool"))
+        stepMap["c1"] = 1
+        callIndex["c1"] = ToolInvocation("c1", "workspace_tool", """{"action":"read_lines","path":"A.kt"}""")
+
+        // Step 2 adds c2
+        llmMessages.add(LlmMessage(LlmRole.TOOL, out2, toolCallId = "c2", toolName = "workspace_tool"))
+        stepMap["c2"] = 2
+        callIndex["c2"] = ToolInvocation("c2", "workspace_tool", """{"action":"read_lines","path":"B.kt"}""")
+
+        val expectedSaved1 = out1.length - ObservationMasker.summarizeObservation(
+            "workspace_tool", """{"action":"read_lines","path":"A.kt"}""", out1, 1
+        ).length
+        val expectedSaved2 = out2.length - ObservationMasker.summarizeObservation(
+            "workspace_tool", """{"action":"read_lines","path":"B.kt"}""", out2, 2
+        ).length
+
+        for (step in 3..7) {
+            val masked = ObservationMasker.maskOlderObservationsInPlace(
+                messages = llmMessages,
+                currentStep = step,
+                keepRecentSteps = ObservationMasker.DEFAULT_KEEP_RECENT_STEPS,
+                toolStepMap = stepMap,
+                toolCallIndex = callIndex
+            )
+            totalSavedChars += masked.savedChars
+            when (step) {
+                3 -> assertEquals(0, masked.savedChars)
+                4 -> assertEquals(expectedSaved1, masked.savedChars)
+                5 -> assertEquals(expectedSaved2, masked.savedChars)
+                6, 7 -> assertEquals(0, masked.savedChars)
+            }
+        }
+        assertEquals(expectedSaved1 + expectedSaved2, totalSavedChars)
+    }
 }

@@ -37,6 +37,7 @@ import com.lityum.ai.ai.AgentRunConfig
 import com.lityum.ai.ai.CompactionSurvivalState
 import com.lityum.ai.ai.ContextCompactor
 import com.lityum.ai.ai.PromptCacheBuilder
+import com.lityum.ai.ai.resolveNextAgentPhase
 import com.lityum.ai.components.AgentTaskCard
 import com.lityum.ai.components.ArtifactPreviewRequest
 import com.lityum.ai.components.AttachmentRef
@@ -56,6 +57,7 @@ import com.lityum.ai.data.LityumSkill
 import com.lityum.ai.data.MessageRole
 import com.lityum.ai.data.SlashSkillParser
 import com.lityum.ai.data.ThinkingEffort
+import com.lityum.ai.data.WorkspaceManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -81,6 +83,7 @@ fun ChatScreen(
     val allSkills by container.skillRepository.skills.collectAsState()
     val allModules by container.moduleRepository.modules.collectAsState()
     val workspaces by container.workspaceManager.workspaces.collectAsState()
+    val wsFileCounts by container.workspaceManager.fileCounts.collectAsState()
     val agentSnap by container.agentTaskStore.activeState.collectAsState()
     val pendingApproval by container.pendingMcpApproval.collectAsState()
     val pendingLoopGuard by container.pendingLoopGuard.collectAsState()
@@ -114,9 +117,7 @@ fun ChatScreen(
     var activeJob by remember { mutableStateOf<Job?>(null) }
 
     val slashSuggestions = remember(inputText, enabledSkills) { SlashSkillParser.suggest(inputText, enabledSkills) }
-    val wsFileCount = remember(workspaces, activeWorkspaceId, toolStatus) {
-        container.workspaceManager.listFiles(activeWorkspaceId, 3).count { !it.isDirectory }
-    }
+    val wsFileCount = wsFileCounts[activeWorkspaceId] ?: 0
     val sessionStats = remember(activeMessages) { computeSessionStats(activeMessages) }
     val contextBreakdown = remember(activeMessages, activeConvo?.anchorSummary, activeConvo?.agentModeEnabled, lastMaskedSaved) {
         val previewMsgs = AgentHistoryBuilder.convertHistory(activeMessages, activeConvo?.anchorSummary, activeConvo?.compactedUpToMessageId, imageEncoder = { _, _ -> null })
@@ -180,13 +181,16 @@ fun ChatScreen(
         activeJob?.cancel()
         val convo = container.chatRepository.getConversation(convoId)
         val agentOn = convo?.agentModeEnabled == true
+        val convoSnap = container.agentTaskStore.get(convoId)
+        val resolvedPhase = resolveNextAgentPhase(agentOn, convoSnap, phaseOverride)
+        val pinnedWsId = convo?.workspaceId?.takeIf { it.isNotBlank() } ?: WorkspaceManager.DEFAULT_WORKSPACE_ID
         val cfg = AgentRunConfig(
             conversationId = convoId,
             activeSlashSkill = slash,
             agentModeEnabled = agentOn,
             requestedProfile = convo?.agentProfile ?: AgentProfile.AUTO,
-            phase = phaseOverride ?: if (agentOn) AgentPhase.PLAN else AgentPhase.IDLE,
-            workspaceId = activeWorkspaceId,
+            phase = resolvedPhase,
+            workspaceId = pinnedWsId,
             anchorSummary = convo?.anchorSummary,
             compactedUpToMessageId = convo?.compactedUpToMessageId,
             sessionSpentUsd = sessionStats.second,
@@ -245,6 +249,12 @@ fun ChatScreen(
                 runTurn(activeConvoId, profile, container.chatRepository.messagesFor(activeConvoId), null, AgentPhase.EXECUTE)
             },
             onDismissPlan = { container.agentTaskStore.clearSession(activeConvoId) },
+            onResetToPlan = {
+                container.agentTaskStore.clearSession(activeConvoId)
+                if (activeConvo?.agentModeEnabled == true) {
+                    container.agentTaskStore.setPhase(activeConvoId, AgentPhase.PLAN, awaitingApproval = false)
+                }
+            },
             onResolveLoop = { container.resolveLoopApproval(it) },
             onResolveBudget = { container.resolveBudgetApproval(it) }
         )

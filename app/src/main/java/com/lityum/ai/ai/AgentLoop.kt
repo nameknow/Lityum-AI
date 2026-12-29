@@ -141,11 +141,11 @@ class AgentLoop(
                 modulesEnabled = enabledModules.isNotEmpty(),
                 agentModeEnabled = runConfig.agentModeEnabled,
                 agentPhase = currentPhase,
-                workspaceAvailable = workspaceManager != null && workspaceManager.listFiles(wsId, 2).isNotEmpty(),
+                workspaceAvailable = workspaceManager?.hasFiles(wsId) == true,
                 docsIndexed = docsList.isNotEmpty()
             )
 
-            val masked = ObservationMasker.maskOlderObservations(
+            val masked = ObservationMasker.maskOlderObservationsInPlace(
                 messages = llmMessages,
                 currentStep = step,
                 keepRecentSteps = ObservationMasker.DEFAULT_KEEP_RECENT_STEPS,
@@ -263,7 +263,9 @@ class AgentLoop(
             llmMessages.add(LlmMessage(LlmRole.ASSISTANT, stepText.toString(), thinkingText = stepThinking.toString().ifBlank { null }, toolCalls = pendingCalls.toList()))
             val outcome = executor.executeCalls(
                 step, pendingCalls, currentPhase, runConfig.agentModeEnabled, currentSettings.webSearchEnabled,
-                llmMessages, toolTraces, collectedSources, attachments, toolStepMap, toolCallIndex, failedCallKeys
+                llmMessages, toolTraces, collectedSources, attachments, toolStepMap, toolCallIndex, failedCallKeys,
+                conversationId = runConfig.conversationId,
+                workspaceId = wsId
             ) { emit(it) }
             if (outcome.workspaceMutated) { workspaceMutated = true; mutatedPaths.addAll(outcome.mutatedPaths) }
             if (outcome.verifyRequested && workspaceVerifier != null && runConfig.agentModeEnabled) {
@@ -273,7 +275,7 @@ class AgentLoop(
                 val rep = workspaceVerifier.verifyWorkspace(wsId, mutatedPaths.toList())
                 agentTaskStore?.setVerifyReport(runConfig.conversationId, rep)
                 emit(AgentEvent.VerifyReportReady(rep))
-                llmMessages.add(LlmMessage(LlmRole.USER, "[VERIFY ${if (rep.ok) "PASS" else "FAIL"}] ${rep.summary}\n${rep.issues.joinToString("\n") { "- ${it.path}: ${it.message}" }}"))
+                AgentLoopExecutor.appendVerifyReportToLastToolMessage(llmMessages, rep)
             }
             if (outcome.stopByLoopGuard) break
             if (stepText.isNotEmpty()) { fullText.append("\n\n"); emit(AgentEvent.TextDelta("\n\n")) }

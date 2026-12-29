@@ -1,5 +1,6 @@
 package com.lityum.ai.tools.workspace
 
+import com.lityum.ai.ai.AgentExecutionContext
 import com.lityum.ai.ai.JsonSafe
 import com.lityum.ai.ai.int
 import com.lityum.ai.ai.str
@@ -9,6 +10,7 @@ import com.lityum.ai.data.WorkspaceVerifier
 import com.lityum.ai.tools.LityumTool
 import com.lityum.ai.tools.ToolExecutionResult
 import com.lityum.ai.tools.modules.ModuleSandboxRunner
+import kotlin.coroutines.coroutineContext
 import java.util.Locale
 
 class WorkspaceTool(
@@ -40,7 +42,8 @@ Actions:
         val obj = JsonSafe.parseObjectOrNull(argumentsJson)
             ?: return err("Geçersiz JSON parametreleri.")
         val action = obj.str("action")?.trim()?.lowercase(Locale.ROOT).orEmpty()
-        val wsId = workspaceManager.ensureWorkspace(activeWorkspaceId()).id
+        val pinnedWsId = coroutineContext[AgentExecutionContext]?.workspaceId?.takeIf { it.isNotBlank() }
+        val wsId = workspaceManager.ensureWorkspace(pinnedWsId ?: activeWorkspaceId()).id
 
         return when (action) {
             "list_files" -> handleListFiles(wsId, (obj.int("max_depth") ?: 5).coerceIn(1, 8))

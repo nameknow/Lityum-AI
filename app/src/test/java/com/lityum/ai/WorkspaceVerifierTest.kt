@@ -35,4 +35,33 @@ class WorkspaceVerifierTest {
         assertTrue(broken.issues.any { it.path == "bad.json" })
         assertTrue(broken.issues.any { it.path == "bad.js" })
     }
+
+    @Test
+    fun checkBracketsIgnoresKotlinTripleQuotedRawStrings() {
+        val manager = WorkspaceManager(tempFolder.newFolder("ws_raw"))
+        val verifier = WorkspaceVerifier(manager)
+        val tq = "\"\"\""
+        val kotlinSource = """
+            fun demo(): String {
+                val raw = $tq
+                    unmatched ( [ { and "quotes" and \
+                    trailing quote "$tq"
+                val slash = $tq\$tq
+                return raw + slash
+            }
+        """.trimIndent()
+        val issues = mutableListOf<com.lityum.ai.data.VerifyIssue>()
+        verifier.checkBrackets("RawDemo.kt", kotlinSource, issues)
+        assertTrue("Expected no issues, got: $issues", issues.isEmpty())
+
+        val brokenKotlin = """
+            fun broken(): String {
+                val raw = $tq({[$tq
+                return (raw
+            }
+        """.trimIndent()
+        val brokenIssues = mutableListOf<com.lityum.ai.data.VerifyIssue>()
+        verifier.checkBrackets("Broken.kt", brokenKotlin, brokenIssues)
+        assertTrue(brokenIssues.isNotEmpty())
+    }
 }
